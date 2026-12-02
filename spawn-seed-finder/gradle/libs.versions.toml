@@ -1,6 +1,6 @@
 [versions]
 
-paper = "26.3.build.263-stable"
+paper = "26.3.build.265-stable"
 junit = "6.1.3"
 
 [libraries]
