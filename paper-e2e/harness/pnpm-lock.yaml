@@ -182,7 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  uuid@<11.1.1: ^11.1.1
+  uuid@<11.1.1: ^14.0.0
 
 importers:
 
@@ -897,8 +897,8 @@ packages:
   uuid-1345@1.0.2:
     resolution: {integrity: sha512-bA5zYZui+3nwAc0s3VdGQGBfbVsJLVX7Np7ch2aqcEWFi5lsAEcmO3+lx3djM1npgpZI8KY2FITZ2uYTnYUYyw==}
 
-  uuid@11.1.1:
-    resolution: {integrity: sha512-vIYxrBCC/N/K+Js3qSN88go7kIfNPssr/hHCesKCQNAjmgvYS2oqr69kIufEG+O4+PfezOH4EbIeHCfFov8ZgQ==}
+  uuid@14.0.3:
+    resolution: {integrity: sha512-Sc5u1VVln93y1Xnz4R+CunOZc7R9LUcTmhj7Rc7Eg3HVcf7rVn2FOoa812fe0W8p3jD7xeoGSYbfqCGGH2B6xw==}
     hasBin: true
 
   vec3@0.1.10:
@@ -927,7 +927,7 @@ snapshots:
     dependencies:
       '@azure/msal-common': 14.16.1
       jsonwebtoken: 9.0.3
-      uuid: 11.1.1
+      uuid: 14.0.3
 
   '@oxfmt/binding-android-arm-eabi@0.80.0':
     optional: true
@@ -1529,7 +1529,7 @@ snapshots:
     dependencies:
       macaddress: 0.5.4
 
-  uuid@11.1.1: {}
+  uuid@14.0.3: {}
 
   vec3@0.1.10: {}
 
@@ -1547,6 +1547,6 @@ snapshots:
   yggdrasil@1.8.0:
     dependencies:
       node-fetch: 2.7.0
-      uuid: 11.1.1
+      uuid: 14.0.3
     transitivePeerDependencies:
       - encoding
