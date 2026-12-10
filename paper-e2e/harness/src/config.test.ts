@@ -81,7 +81,35 @@ describe("parseConfig", () => {
   });
 });
 
+describe("velocity configs", () => {
+  it("need a backend", () => {
+    assert.throws(
+      () => parseConfig({ platform: "velocity", velocity: "4.3.1", plugins: [] }),
+      /backend/,
+    );
+    assert.throws(
+      () => parseConfig({ platform: "velocity", velocity: "4.3.1", backend: null, plugins: [] }),
+      /backend/,
+    );
+  });
+});
+
 describe("loadConfig", () => {
+  it("does not install the sources or javadoc jar of the plugin", () => {
+    const dir = project({
+      "e2e/e2e.config.json": JSON.stringify({
+        minecraft: "26.3",
+        plugins: ["../build/libs/*.jar"],
+      }),
+      "e2e/a.scenario.ts": "",
+      "build/libs/Plugin-1.0.jar": "",
+      "build/libs/Plugin-1.0-sources.jar": "",
+      "build/libs/Plugin-1.0-javadoc.jar": "",
+    });
+    const config = loadConfig(join(dir, "e2e/e2e.config.json"));
+    assert.deepEqual(config.plugins, [join(dir, "build/libs/Plugin-1.0.jar")]);
+  });
+
   it("resolves globs relative to the config file", () => {
     const dir = project({
       "e2e/e2e.config.json": JSON.stringify({

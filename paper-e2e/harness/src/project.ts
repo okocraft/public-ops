@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -80,6 +81,31 @@ function tryRun(file: string, args: string[], cwd?: string): string {
   }
 }
 
+/** The `<version> <build>` a prepared server or proxy directory was made for. */
+function readMarker(file: string): { version: string; build: number } | null {
+  if (!existsSync(file)) {
+    return null;
+  }
+  const [version, build] = readFileSync(file, "utf8").trim().split(" ");
+  return version === undefined || build === undefined || !Number.isInteger(Number(build))
+    ? null
+    : { version, build: Number(build) };
+}
+
+/**
+ * Empties the download cache when it is asked for (`--refresh`) or when it was filled for another
+ * Minecraft version: ViaVersion, ViaBackwards and the other plugins are not valid for every version.
+ */
+function ensureCache(root: string, key: string, refresh: boolean): void {
+  const cache = join(root, "cache");
+  const stamp = join(cache, ".for");
+  if (refresh || !existsSync(stamp) || readFileSync(stamp, "utf8") !== key) {
+    rmSync(cache, { recursive: true, force: true });
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(stamp, key);
+  }
+}
+
 export interface PreparedServer {
   readonly dir: string;
   readonly paperBuild: number;
@@ -110,29 +136,33 @@ export async function prepareServer(
   const marker = join(serverDir, ".e2e-paper");
   mkdirSync(cache, { recursive: true });
 
+  const cached = readMarker(marker);
   let build: number;
   try {
     build = await paperBuildId(config.minecraft, config.build);
   } catch (error) {
-    const known = existsSync(marker) ? Number(readFileSync(marker, "utf8").split(" ")[1]) : null;
-    if (known === null || (config.build !== null && known !== config.build)) {
+    // Offline: reuse the cached server only when it is exactly the version that is asked for.
+    if (
+      cached === null ||
+      cached.version !== config.minecraft ||
+      (config.build !== null && cached.build !== config.build)
+    ) {
       throw error;
     }
     console.warn(
-      `Could not reach the Paper API (${(error as Error).message}); using the cached build ${known}.`,
+      `Could not reach the Paper API (${(error as Error).message}); using the cached build ${cached.build}.`,
     );
-    build = known;
+    build = cached.build;
   }
-  const wanted = `${config.minecraft} ${build}`;
-  if (refresh || !existsSync(marker) || readFileSync(marker, "utf8") !== wanted) {
-    rmSync(serverDir, { recursive: true, force: true });
-    if (refresh) {
-      rmSync(cache, { recursive: true, force: true });
-      mkdirSync(cache, { recursive: true });
-    }
+  if (refresh || cached === null || cached.version !== config.minecraft || cached.build !== build) {
     console.log(`Downloading Paper ${config.minecraft} build ${build}...`);
-    await downloadPaper(config.minecraft, serverDir, build);
-    writeFileSync(marker, wanted);
+    // Into a new directory first: a failed download must not destroy a working server.
+    const next = `${serverDir}.new`;
+    rmSync(next, { recursive: true, force: true });
+    await downloadPaper(config.minecraft, next, build);
+    writeFileSync(join(next, ".e2e-paper"), `${config.minecraft} ${build}`);
+    rmSync(serverDir, { recursive: true, force: true });
+    renameSync(next, serverDir);
   }
 
   const plugins = join(serverDir, "plugins");
@@ -153,20 +183,20 @@ export async function prepareServer(
   const client = chooseClientVersion(config.minecraft);
   if (client.needsTranslation) {
     for (const slug of ["ViaVersion", "ViaBackwards"]) {
-      const cached = readdirSync(cache).find((name) => name.startsWith(`${slug}-`));
+      const cachedJar = readdirSync(cache).find((name) => name.startsWith(`${slug}-`));
       install(
         "protocol translation",
-        cached === undefined ? await cacheHangar(slug, cache) : join(cache, cached),
+        cachedJar === undefined ? await cacheHangar(slug, cache) : join(cache, cachedJar),
       );
     }
   }
   install("helper", helperJar());
   for (const dependency of config.dependencies) {
     if (dependency === "luckperms") {
-      const cached = readdirSync(cache).find((name) => /^LuckPerms-Bukkit/i.test(name));
+      const cachedJar = readdirSync(cache).find((name) => /^LuckPerms-Bukkit/i.test(name));
       install(
         "dependency",
-        cached === undefined ? await cacheLuckPerms(cache) : join(cache, cached),
+        cachedJar === undefined ? await cacheLuckPerms(cache) : join(cache, cachedJar),
       );
     } else {
       const name = dependency.name ?? `${dependency.sha256.slice(0, 12)}.jar`;
@@ -254,14 +284,22 @@ export async function prepareProxy(
   const cache = join(root, "cache");
   const marker = join(dir, ".e2e-velocity");
   mkdirSync(cache, { recursive: true });
-  const build =
-    (await getVelocityBuild(config.velocity)) ?? Number(readFileSync(marker, "utf8").split(" ")[1]);
-  const wanted = `${config.velocity} ${build}`;
-  if (refresh || !existsSync(marker) || readFileSync(marker, "utf8") !== wanted) {
-    rmSync(dir, { recursive: true, force: true });
+  const cached = readMarker(marker);
+  const latest = await getVelocityBuild(config.velocity);
+  if (latest === null && (cached === null || cached.version !== config.velocity)) {
+    throw new Error(
+      `Could not look up Velocity ${config.velocity} and there is no cached copy of it. Is the version right, and is the network reachable?`,
+    );
+  }
+  const build = latest ?? (cached?.build as number);
+  if (refresh || cached === null || cached.version !== config.velocity || cached.build !== build) {
     console.log(`Downloading Velocity ${config.velocity} build ${build}...`);
-    await downloadVelocity(config.velocity, dir, build);
-    writeFileSync(marker, wanted);
+    const next = `${dir}.new`;
+    rmSync(next, { recursive: true, force: true });
+    await downloadVelocity(config.velocity, next, build);
+    writeFileSync(join(next, ".e2e-velocity"), `${config.velocity} ${build}`);
+    rmSync(dir, { recursive: true, force: true });
+    renameSync(next, dir);
   }
   const plugins = join(dir, "plugins");
   mkdirSync(plugins, { recursive: true });
@@ -278,10 +316,10 @@ export async function prepareProxy(
   install("helper", helperJar("velocity"));
   for (const dependency of config.dependencies) {
     if (dependency === "luckperms") {
-      const cached = readdirSync(cache).find((name) => /^LuckPerms-Velocity/i.test(name));
+      const cachedJar = readdirSync(cache).find((name) => /^LuckPerms-Velocity/i.test(name));
       install(
         "dependency",
-        cached === undefined ? await cacheLuckPerms(cache, "velocity") : join(cache, cached),
+        cachedJar === undefined ? await cacheLuckPerms(cache, "velocity") : join(cache, cachedJar),
       );
     } else {
       const name = dependency.name ?? `${dependency.sha256.slice(0, 12)}.jar`;
@@ -318,6 +356,7 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
   if (config.platform === "velocity") {
     return await runProxyProject(config, options);
   }
+  ensureCache(join(config.dir, ".e2e"), config.minecraft, options.refresh);
   const prepared = await prepareServer(config, options.refresh, options.control ?? false);
   const all = await loadPlatformScenarios(config);
   const unknown = options.only.filter((id) => !all.some((s) => s.id === id));
@@ -400,6 +439,7 @@ async function runProxyProject(config: ResolvedConfig, options: RunOptions): Pro
       'platform velocity needs "backend": { "minecraft": "<Paper version>" } in the config.',
     );
   }
+  ensureCache(join(config.dir, ".e2e"), config.minecraft, options.refresh);
   const proxy = await prepareProxy(config, options.refresh, options.control ?? false);
   const backend = await prepareServer(
     { ...config, platform: "paper", plugins: [], dependencies: [] },

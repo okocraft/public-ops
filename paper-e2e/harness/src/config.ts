@@ -90,23 +90,27 @@ export function parseConfig(json: unknown): RawConfig {
       `"${versionKey}" must be a version or { "fromCatalog": "<path>#<key>" } (platform ${platform}).`,
     );
   }
-  const backend = object["backend"] as { minecraft?: unknown } | undefined;
-  if (platform === "velocity" && backend !== undefined && typeof backend.minecraft !== "string") {
-    fail(`"backend" must be { "minecraft": "<Paper version>" }.`);
+  const backend = object["backend"] as { minecraft?: unknown } | null | undefined;
+  if (
+    platform === "velocity" &&
+    (typeof backend !== "object" || backend === null || typeof backend.minecraft !== "string")
+  ) {
+    fail(`A velocity project needs "backend": { "minecraft": "<Paper version>" }.`);
   }
   const dependencies = (object["dependencies"] ?? []) as unknown[];
   if (!Array.isArray(dependencies)) {
     fail(`"dependencies" must be an array.`);
   }
   for (const dependency of dependencies) {
-    const d = dependency as { url?: unknown; sha256?: unknown } | string;
+    const d = dependency as { url?: unknown; sha256?: unknown; name?: unknown } | string;
     const valid =
       d === "luckperms" ||
       (typeof d === "object" &&
         d !== null &&
         typeof d.url === "string" &&
         typeof d.sha256 === "string" &&
-        /^[0-9a-f]{64}$/.test(d.sha256));
+        /^[0-9a-f]{64}$/.test(d.sha256) &&
+        (d.name === undefined || typeof d.name === "string"));
     if (!valid) {
       fail(
         `A dependency must be "luckperms" or { "url": "...", "sha256": "<64 hex digits>" }: ${JSON.stringify(dependency)}`,
@@ -174,10 +178,15 @@ export function parsePaperVersion(value: string): { minecraft: string; build: nu
   return { minecraft, build: build === undefined ? null : Number(build) };
 }
 
-function expand(patterns: readonly string[], dir: string, what: string): string[] {
-  const files = patterns.flatMap((pattern) =>
-    isAbsolute(pattern) ? [pattern] : globSync(pattern, { cwd: dir }).map((p) => resolve(dir, p)),
-  );
+/** The jars that a Gradle build writes next to the plugin jar and that are not plugins. */
+const NOT_A_PLUGIN = /-(?:sources|javadoc|tests)\.jar$/;
+
+function expand(patterns: readonly string[], dir: string, what: string, skip?: RegExp): string[] {
+  const files = patterns
+    .flatMap((pattern) =>
+      isAbsolute(pattern) ? [pattern] : globSync(pattern, { cwd: dir }).map((p) => resolve(dir, p)),
+    )
+    .filter((file) => skip === undefined || !skip.test(file));
   if (files.length === 0) {
     fail(
       `No ${what} matches ${patterns.map((p) => `"${p}"`).join(", ")} (relative to ${dir}). Did the build run?`,
@@ -221,7 +230,7 @@ export function loadConfig(file: string): ResolvedConfig {
     minecraft: version.minecraft,
     build: version.build,
     velocity,
-    plugins: expand(raw.plugins, dir, "plugin jar"),
+    plugins: expand(raw.plugins, dir, "plugin jar", NOT_A_PLUGIN),
     dependencies: raw.dependencies ?? [],
     reset: raw.reset ?? [],
     scenarios: expand(raw.scenarios ?? ["*.scenario.ts"], dir, "scenario file"),

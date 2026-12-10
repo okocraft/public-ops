@@ -1,5 +1,6 @@
 export {
   JoinRefused,
+  plainText,
   TestBot,
   chooseClientVersion,
   DEFAULT_RECORDED_PACKETS,

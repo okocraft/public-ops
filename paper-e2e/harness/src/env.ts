@@ -274,7 +274,7 @@ export class E2eEnv extends BotEnv {
   }
 
   /**
-   * Sets a permission through LuckPerms (install it with `prepare --plugin luckperms`):
+   * Sets a permission through LuckPerms (declare `"dependencies": ["luckperms"]` in the config):
    * `true`/`false` set the node, `unset` removes it. Returns the log lines LuckPerms printed.
    */
   async permission(

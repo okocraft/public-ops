@@ -34,6 +34,14 @@ function javaExecutable(): string {
     : "java";
 }
 
+function positiveInteger(value: string, option: string): number {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 1) {
+    throw new ConfigError(`${option} must be a positive integer, got "${value}".`);
+  }
+  return number;
+}
+
 async function main(): Promise<number> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -84,8 +92,8 @@ async function main(): Promise<number> {
     return await runProject(loadConfig(configFile), {
       java: values.java ?? javaExecutable(),
       only: values.only,
-      parallel: Number(values.parallel),
-      basePort: Number(values["base-port"]),
+      parallel: positiveInteger(values.parallel, "--parallel"),
+      basePort: positiveInteger(values["base-port"], "--base-port"),
       cds: !values["no-cds"],
       refresh: values.refresh,
       control: values.control,

@@ -17,13 +17,45 @@ export interface ReceivedPacket {
 
 /** The login was refused (the proxy or the server kicked the bot before it spawned). */
 export class JoinRefused extends Error {
-  /** The kick reason as plain text. */
+  /** The kick reason as plain text (the text of the chat component; a translatable one gives its key). */
   readonly reason: string;
+  /** The kick reason as the server sent it (a JSON chat component). */
+  readonly raw: string;
 
   constructor(username: string, reason: unknown) {
-    const text = typeof reason === "string" ? reason : JSON.stringify(reason);
+    const raw = typeof reason === "string" ? reason : JSON.stringify(reason);
+    const text = plainText(raw);
     super(`${username} was refused: ${text}`);
     this.reason = text;
+    this.raw = raw;
+  }
+}
+
+/** The visible text of a JSON chat component, or the input when it is not JSON. */
+export function plainText(json: string): string {
+  const flatten = (node: unknown): string => {
+    if (typeof node === "string") {
+      return node;
+    }
+    if (Array.isArray(node)) {
+      return node.map(flatten).join("");
+    }
+    if (typeof node === "object" && node !== null) {
+      const component = node as { text?: unknown; translate?: unknown; extra?: unknown };
+      const own =
+        typeof component.text === "string"
+          ? component.text
+          : typeof component.translate === "string"
+            ? component.translate
+            : "";
+      return own + (component.extra === undefined ? "" : flatten(component.extra));
+    }
+    return "";
+  };
+  try {
+    return flatten(JSON.parse(json));
+  } catch {
+    return json;
   }
 }
 

@@ -88,8 +88,13 @@ public final class E2eVelocityHelperPlugin {
     private void execute(String[] args) {
         Player player = this.proxy.getPlayer(args[0]).orElseThrow(() -> new IllegalArgumentException("no_such_player"));
         String command = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
-        this.proxy.getCommandManager().executeAsync(player, command).thenAccept(
-                handled -> out("EXECUTED", "player=" + args[0] + " handled=" + handled));
+        this.proxy.getCommandManager().executeAsync(player, command).whenComplete((handled, error) -> {
+            if (error != null) {
+                out("ERROR", "command=e2eexec message=" + String.valueOf(error.getMessage()).replace(' ', '_'));
+            } else {
+                out("EXECUTED", "player=" + args[0] + " handled=" + handled);
+            }
+        });
     }
 
     /** {@code e2elisten <event class>}: logs each call of the event after all other listeners. */
@@ -106,10 +111,23 @@ public final class E2eVelocityHelperPlugin {
         out("LISTENING", "event=" + found.getSimpleName());
     }
 
-    private static Class<?> findClass(String name) {
+    /** Finds an event class: a Velocity API event (short name), or a class of any loaded plugin (full name). */
+    private Class<?> findClass(String name) {
+        String full = name.contains(".") ? name : "com.velocitypowered.api.event." + name;
         try {
-            return Class.forName(name.contains(".") ? name : "com.velocitypowered.api.event." + name);
-        } catch (ClassNotFoundException e) {
+            return Class.forName(full);
+        } catch (ClassNotFoundException ignored) {
+            for (var plugin : this.proxy.getPluginManager().getPlugins()) {
+                var instance = plugin.getInstance().orElse(null);
+                if (instance == null) {
+                    continue;
+                }
+                try {
+                    return instance.getClass().getClassLoader().loadClass(full);
+                } catch (ClassNotFoundException ignoredToo) {
+                    // try the next plugin's class loader
+                }
+            }
             throw new IllegalArgumentException("no_such_class");
         }
     }
