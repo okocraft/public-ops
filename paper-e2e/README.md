@@ -125,7 +125,8 @@ Things learned the hard way (they cost an hour each):
 - A proxy plugin may register its commands some time after start (VelocityCommandAliases waits 10 seconds): `env.waitForCommand` instead of a sleep.
 - On Velocity, LuckPerms' command is `lpv`.
 - Paper's nether has no negative heights: build above a platform (`y = 64`).
-- Vanilla leaf decay also happens, only slowly: a "decays within N seconds" check needs the control run, and a "stays" check needs the checks around it that show decay is observable.
+- Vanilla keeps changing the world (random ticks: leaf decay, growth), and fires the same events as a plugin would. Run the control run (`--control`) for every new scenario: the first version of the FastLeafDecay "an event cancelled by another plugin keeps the leaves" scenario passed without the plugin, because vanilla decay fires the same event. Turning `random_tick_speed` off (per dimension: `env.inWorld(world, "gamerule random_tick_speed 0")`) leaves only the plugin as the cause.
+- Tab completion is not covered: the bot's `tab_complete` request got no answer from the proxy (or from the backend) in the pilots, so a completion check has to stay manual (`UNVERIFIED`) until that is understood.
 
 ## Speed
 
