@@ -1,0 +1,116 @@
+# Paper E2E: one entry point for agents and releases (design draft)
+
+Status: draft for discussion, not implemented. The harness and the helper plugin already work; what is missing is how a plugin repository **uses** them without copying anything.
+
+## Decisions already made
+
+| Question | Decision |
+| --- | --- |
+| Main user | An agent verifying its own change on a real server and reporting evidence (CI is secondary). |
+| CI | Before a release, started by hand (`workflow_dispatch`). Not on every pull request. |
+| Scenarios | In each plugin repository, under `e2e/`, next to the code (the planned `OP-xxx` of `TESTING.md` map to files). |
+| Distribution | An npm-style package with a CLI, not a Gradle plugin and not a Docker image. |
+
+## Problem
+
+Today the skill says "clone public-ops, build the helper plugin, run `prepare`, copy jars by hand, run `run` with eight flags". Every step is a place for an agent to guess wrong, nothing is pinned per repository, and the scenarios have no home. The Gradle side already has `runServer` (Kansokusha also runs an in-server fixture plugin as a Gradle test, `paperExternalApiIntegrationTest`), but that has no real client.
+
+Keep both: **in-server fixture tests** (Gradle, no bots, run by `./gradlew check` when the server side is all that matters) and **E2E with bots** (this design: what a client sees, commands, permissions, several plugins together).
+
+## Target experience
+
+In a plugin repository:
+
+```
+e2e/
+  e2e.config.json          # versions and plugins, see below
+  op-001-xxx.scenario.ts   # one file per planned operation
+  package.json + lockfile  # pins the harness version (Renovate updates it)
+```
+
+```sh
+./gradlew build
+npx paper-e2e run            # everything: prepare (cached), install jars, run scenarios, report
+npx paper-e2e run --only OP-001
+```
+
+`run` does what the README's quick start does by hand: resolves the Minecraft version, downloads and caches Paper (SHA-256 verified) under `.e2e/`, copies the plugin jars and the helper plugin, applies per-scenario resets, starts each scenario on a fresh server, and writes `build/e2e/report.md` and `results.json`. Exit code is non-zero on a failure; `UNVERIFIED` is reported, not hidden.
+
+### `e2e.config.json`
+
+```json
+{
+  "minecraft": { "fromCatalog": "../gradle/libs.versions.toml#paper" },
+  "plugins": ["../build/libs/Hugs-*.jar"],
+  "dependencies": [{ "luckperms": "latest-stable" }, { "url": "...", "sha256": "..." }],
+  "reset": ["plugins/Hugs", "ops.json", "usercache.json"],
+  "scenarios": ["*.scenario.ts"]
+}
+```
+
+- `minecraft.fromCatalog` reads the Paper version from the version catalog (`26.3.build.273-stable` gives Minecraft `26.3`), so the E2E version cannot drift from the build: Renovate bumps one place.
+- `plugins` are globs of jars the repository's own build produced (with gradle-plugins v2, the plugin jar of every module is in the root `build/libs`).
+- `dependencies` are other plugins the scenario needs. LuckPerms stays a built-in; anything else is a URL with a SHA-256 (or a Hangar/Modrinth slug).
+- Java is found from `JAVA_HOME` or `--java`; the CLI states the version it needs and fails early with a clear message.
+
+## Decision 1: how the package is delivered
+
+All three give `npx paper-e2e ...` and a pinned version per repository. The helper plugin jar travels inside the package (built and tested with the same version of the harness), so there is no separate download and no version skew between the harness and the helper.
+
+### Option A: public npm registry (`@okocraft/paper-e2e`) — recommended
+
+- Released from `okocraft/public-ops` by a GitHub Actions workflow with npm trusted publishing (provenance, no long-lived token). The workflow builds the helper jar and packs it into the tarball.
+- Repositories pin it in `e2e/package.json`; Renovate bumps it like any dependency (the `pnpm`/`npm` managers already exist in the shared presets).
+- Pros: the standard path; semver; `npx` just works for agents and CI; integrity comes from the lockfile.
+- Cons: needs an npm organization and the one-time trusted publisher setup; one more public artifact to maintain; the name is public (the repository already is).
+
+### Option B: tarball attached to a GitHub Release (no registry)
+
+- The same `npm pack` output is attached to a `paper-e2e-vX.Y.Z` release; repositories depend on the release URL in `e2e/package.json`, and the lockfile records the integrity.
+- Pros: no npm account; nothing new to trust besides GitHub.
+- Cons: Renovate needs a custom regex manager for the release URL; URL dependencies are less familiar to agents; a registry-less install is slower to bootstrap.
+
+### Option C: its own repository used as a git dependency
+
+- Move `paper-e2e` to `okocraft/paper-e2e`, consumed as `github:okocraft/paper-e2e#vX.Y.Z`. The helper jar is attached to the release and fetched (with its SHA-256 in the package) on first `run`.
+- Pros: Renovate understands git tags natively; clear ownership and issue tracker.
+- Cons: a new repository, and the helper jar is fetched at run time (one more network step, and a second place where versions meet).
+
+Recommendation: **A**. It is the least surprising for agents and the least custom plumbing for Renovate. If creating an npm organization is not wanted, **B** costs the least to start and can move to A later without changing the repository layout.
+
+## Decision 2: where scenario authoring support lives
+
+- The harness exports `defineScenario` and the types as the package's public API (already shaped this way); `e2e/` needs only the package and TypeScript type-stripping (Node 24+), no build step.
+- `paper-e2e init` writes `e2e/` (config, `package.json`, an example scenario, a `.gitignore` for `.e2e/` and `build/e2e/`), so an agent starting from `TESTING.md` has a template instead of reading the harness source.
+- The existing skills change from "how to assemble the environment" to "how to write scenarios and read the report": the *environment* stage becomes one command.
+
+## Decision 3: CI shape (pre-release, manual)
+
+A reusable workflow `okocraft/workflows/.github/workflows/paper-e2e.yml` (`workflow_call`) that:
+
+1. builds the plugin with Gradle (`./gradlew build`),
+2. sets up Node and Java 25,
+3. restores the Paper/CDS cache keyed by the Minecraft version,
+4. runs `npx paper-e2e run --parallel <cores>`,
+5. uploads `build/e2e` as an artifact and writes the report to the job summary.
+
+Each repository adds a three-line `e2e.yml` with `on: workflow_dispatch` that calls it; the release runbook (`public-ops/releaser/RUNBOOK.md`) gets one step: "run E2E and attach the result to the release notes if the repository has `e2e/`". Cost: a repository with 10 scenarios takes a few minutes with `--parallel`.
+
+Not included on purpose: running on every pull request (slow and flaky-prone for little extra signal), and Folia (the helper plugin is Paper-only; the guideline already says a Paper run proves nothing about Folia).
+
+A later, cheap addition if wanted: also trigger the workflow from a Renovate pull request that bumps `paper`, because a Minecraft update is the case where E2E finds regressions that unit tests cannot.
+
+## Risks and open points
+
+- **Client version lag.** mineflayer lags Minecraft; the harness already switches to ViaVersion/ViaBackwards and the report states it. The CLI keeps surfacing this at the top of the report.
+- **Flakiness.** Fixed sleeps for negative checks are the main source; the guideline (control for every negative) stays mandatory, and the CLI can rerun a failed scenario once and report both runs (never "retry until green").
+- **Supply chain.** The package downloads Paper and plugins at run time: every download keeps a SHA-256 or the API's checksum; the package pins dependencies by lockfile and uses a minimum release age in the pnpm settings.
+- **Helper plugin build.** `helper-plugin` still uses the v1 `jcommon` setup and the old `paperweight-mappings-namespace` manifest; it should move to gradle-plugins v2 (`paper-plugin`) as part of packaging.
+- **Agent sandboxes** need network (Paper's API, Hangar) and a Java 25: the CLI checks both before doing anything slow.
+
+## Rollout
+
+1. Package the harness (public API, `run` / `init`, config file, cached prepare) in `public-ops` with the existing tests, and cut the first release (Decision 1).
+2. Pilot in two repositories that already have a `TESTING.md` (Hugs, FastLeafDecay): `init`, write 2-3 scenarios, run them as an agent, fix what the experience shows.
+3. Update the skill and guideline (stage 1 becomes `npx paper-e2e run`; "do not copy the harness" stays).
+4. Add the reusable workflow and the release runbook step; roll out to other repositories as their `TESTING.md` is written.
