@@ -1,28 +1,12 @@
 plugins {
-    alias(libs.plugins.jcommon)
+    alias(libs.plugins.paperPlugin)
 }
 
-jcommon {
-    javaVersion = JavaVersion.VERSION_25
-
-    setupPaperRepository()
-
-    commonDependencies {
-        compileOnly(libs.platform.paper)
-    }
+repositories {
+    mavenCentral()
 }
 
-group = "net.okocraft.e2ehelper"
-version = "1.0.0"
-
-tasks.processResources {
-    filesMatching(listOf("plugin.yml")) {
-        expand("projectVersion" to version)
-    }
-}
-
-tasks.jar {
-    manifest {
-        attributes("paperweight-mappings-namespace" to "mojang")
-    }
+paperPlugin {
+    paper(libs.platform.paper)
+    jarName = "E2EHelper-${project.version}"
 }

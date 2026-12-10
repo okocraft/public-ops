@@ -92,24 +92,36 @@ interface LuckPermsMetadata {
   readonly downloads?: Record<string, string>;
 }
 
+/** Picks a platform's loader (Bukkit for Paper/Folia, or Velocity) from LuckPerms' download metadata. */
+export function pickLuckPerms(
+  metadata: LuckPermsMetadata,
+  platform: "bukkit" | "velocity",
+): { url: string; fileName: string } {
+  const url = metadata.downloads?.[platform];
+  const fileName = url?.split("/").at(-1);
+  if (url === undefined || fileName === undefined || !fileName.endsWith(".jar")) {
+    throw new Error(`LuckPerms metadata has no ${platform} download.`);
+  }
+  return { url, fileName };
+}
+
 /** Picks the Bukkit (Paper/Folia) loader from LuckPerms' download metadata. */
 export function pickLuckPermsBukkit(metadata: LuckPermsMetadata): {
   url: string;
   fileName: string;
 } {
-  const url = metadata.downloads?.["bukkit"];
-  const fileName = url?.split("/").at(-1);
-  if (url === undefined || fileName === undefined || !fileName.endsWith(".jar")) {
-    throw new Error("LuckPerms metadata has no Bukkit download.");
-  }
-  return { url, fileName };
+  return pickLuckPerms(metadata, "bukkit");
 }
 
-/** Downloads the newest LuckPerms Bukkit jar into `<dir>/plugins` (permission plugin for tests). */
-export async function downloadLuckPerms(dir: string): Promise<string> {
-  const { url, fileName } = pickLuckPermsBukkit(
-    await getJson<LuckPermsMetadata>("https://metadata.luckperms.net/data/downloads"),
+/** Downloads the newest LuckPerms jar (Bukkit, or Velocity) into `<dir>/plugins` (permission plugin for tests). */
+export async function downloadLuckPerms(
+  dir: string,
+  platform: "bukkit" | "velocity" = "bukkit",
+): Promise<string> {
+  const metadata = await getJson<LuckPermsMetadata>(
+    "https://metadata.luckperms.net/data/downloads",
   );
+  const { url, fileName } = pickLuckPerms(metadata, platform);
   mkdirSync(join(dir, "plugins"), { recursive: true });
   const file = join(dir, "plugins", fileName);
   writeFileSync(file, await download(url));
@@ -138,4 +150,28 @@ export async function downloadVerified(
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, bytes);
   return file;
+}
+
+/** Downloads a Velocity build (the latest of the version unless `build` is given) and verifies its SHA-256. */
+export async function downloadVelocity(
+  version: string,
+  dir: string,
+  build: number | null = null,
+): Promise<{ build: number; file: string }> {
+  const found = await getJson<FillBuild>(
+    `https://fill.papermc.io/v3/projects/velocity/versions/${version}/builds/${build ?? "latest"}`,
+  );
+  const server = found.downloads["server:default"];
+  if (server === undefined) {
+    throw new Error(`No server download for Velocity ${version}`);
+  }
+  const bytes = await download(server.url);
+  const actual = createHash("sha256").update(bytes).digest("hex");
+  if (actual !== server.checksums.sha256) {
+    throw new Error(`SHA-256 mismatch for ${server.name}: ${actual}`);
+  }
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "velocity.jar");
+  writeFileSync(file, bytes);
+  return { build: found.id, file };
 }

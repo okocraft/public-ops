@@ -1,0 +1,10 @@
+{
+  "id": "e2ehelper",
+  "name": "E2EHelper",
+  "version": "${projectVersion}",
+  "description": "Test-only console commands for end-to-end tests of Velocity plugins. Never install on a production proxy.",
+  "authors": [
+    "OKOCRAFT"
+  ],
+  "main": "net.okocraft.e2ehelper.velocity.E2eVelocityHelperPlugin"
+}

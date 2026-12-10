@@ -7,7 +7,7 @@ import { init } from "./init.ts";
 import { runProject } from "./project.ts";
 
 const USAGE = `Usage:
-  paper-e2e init [--dir e2e] [--minecraft <version>] [--plugin-name <name>]
+  paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <version>] [--backend-minecraft <version>] [--plugin-name <name>]
       Creates the E2E folder of the repository in the current directory (never overwrites a file).
   paper-e2e run [--config <e2e.config.json>] [--only <id>]... [--parallel <n>] [--java <path>] [options]
       Prepares the server (Paper, helper plugin, dependencies, your jars), runs the scenarios on a
@@ -42,6 +42,8 @@ async function main(): Promise<number> {
       dir: { type: "string", default: "e2e" },
       minecraft: { type: "string" },
       "plugin-name": { type: "string" },
+      platform: { type: "string", default: "paper" },
+      "backend-minecraft": { type: "string" },
       java: { type: "string" },
       out: { type: "string" },
       only: { type: "string", multiple: true, default: [] },
@@ -60,6 +62,10 @@ async function main(): Promise<number> {
       dir: values.dir,
       ...(values.minecraft === undefined ? {} : { minecraft: values.minecraft }),
       ...(values["plugin-name"] === undefined ? {} : { pluginName: values["plugin-name"] }),
+      platform: values.platform === "velocity" ? "velocity" : "paper",
+      ...(values["backend-minecraft"] === undefined
+        ? {}
+        : { backendMinecraft: values["backend-minecraft"] }),
     });
     console.log(
       written.length === 0

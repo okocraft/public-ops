@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -17,11 +17,13 @@ import {
   downloadHangarPlugin,
   downloadLuckPerms,
   downloadPaper,
+  downloadVelocity,
   downloadVerified,
   paperBuildId,
 } from "./download.ts";
+import { runProxyScenarios } from "./proxy-runner.ts";
 import { runScenarios } from "./runner.ts";
-import type { Scenario } from "./scenario.ts";
+import type { AnyScenario, ProxyScenario, Scenario } from "./scenario.ts";
 
 export interface RunOptions {
   readonly java: string;
@@ -45,9 +47,9 @@ export interface RunOptions {
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The helper plugin jar shipped with this package (or the one `PAPER_E2E_HELPER_JAR` names). */
-export function helperJar(): string {
-  const file =
-    process.env["PAPER_E2E_HELPER_JAR"] ?? join(PACKAGE_ROOT, "helpers", "paper-e2e-helper.jar");
+export function helperJar(platform: "paper" | "velocity" = "paper"): string {
+  const override = platform === "paper" ? "PAPER_E2E_HELPER_JAR" : "VELOCITY_E2E_HELPER_JAR";
+  const file = process.env[override] ?? join(PACKAGE_ROOT, "helpers", `${platform}-e2e-helper.jar`);
   if (!existsSync(file)) {
     throw new Error(
       `The helper plugin ${file} does not exist. In a checkout, run "pnpm run build:helpers".`,
@@ -58,6 +60,12 @@ export function helperJar(): string {
 
 function sha256(file: string): string {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
+}
+
+/** The first line of `java -version` (it prints to stderr). */
+function javaVersion(java: string): string {
+  const result = spawnSync(java, ["-version"], { encoding: "utf8" });
+  return `${result.stderr}${result.stdout}`.split("\n")[0]?.trim() || "unknown";
 }
 
 function tryRun(file: string, args: string[], cwd?: string): string {
@@ -189,17 +197,20 @@ async function cacheHangar(slug: string, cache: string): Promise<string> {
   return target;
 }
 
-async function cacheLuckPerms(cache: string): Promise<string> {
+async function cacheLuckPerms(
+  cache: string,
+  platform: "bukkit" | "velocity" = "bukkit",
+): Promise<string> {
   const scratch = join(cache, ".luckperms");
-  const file = await downloadLuckPerms(scratch);
+  const file = await downloadLuckPerms(scratch, platform);
   const target = join(cache, basename(file));
   copyFileSync(file, target);
   rmSync(scratch, { recursive: true, force: true });
   return target;
 }
 
-async function loadScenarios(files: readonly string[]): Promise<Scenario[]> {
-  const scenarios: Scenario[] = [];
+async function loadScenarios(files: readonly string[]): Promise<AnyScenario[]> {
+  const scenarios: AnyScenario[] = [];
   for (const file of files) {
     const loaded = (await import(resolve(file))) as { default?: Scenario | readonly Scenario[] };
     if (loaded.default === undefined) {
@@ -219,10 +230,96 @@ async function loadScenarios(files: readonly string[]): Promise<Scenario[]> {
   return scenarios;
 }
 
+export interface PreparedProxy {
+  readonly dir: string;
+  readonly velocityBuild: number;
+  readonly installed: PreparedServer["installed"];
+}
+
+/**
+ * Makes `<e2e dir>/.e2e/proxy` ready: the Velocity version the project compiles against, the helper
+ * plugin, the declared dependencies and the plugin jars. The backends are plain Paper servers
+ * prepared by {@link prepareServer} without any plugin of the project.
+ */
+export async function prepareProxy(
+  config: ResolvedConfig,
+  refresh: boolean,
+  control: boolean,
+): Promise<PreparedProxy> {
+  if (config.velocity === null) {
+    throw new Error("platform velocity needs a velocity version.");
+  }
+  const root = join(config.dir, ".e2e");
+  const dir = join(root, "proxy");
+  const cache = join(root, "cache");
+  const marker = join(dir, ".e2e-velocity");
+  mkdirSync(cache, { recursive: true });
+  const build =
+    (await getVelocityBuild(config.velocity)) ?? Number(readFileSync(marker, "utf8").split(" ")[1]);
+  const wanted = `${config.velocity} ${build}`;
+  if (refresh || !existsSync(marker) || readFileSync(marker, "utf8") !== wanted) {
+    rmSync(dir, { recursive: true, force: true });
+    console.log(`Downloading Velocity ${config.velocity} build ${build}...`);
+    await downloadVelocity(config.velocity, dir, build);
+    writeFileSync(marker, wanted);
+  }
+  const plugins = join(dir, "plugins");
+  mkdirSync(plugins, { recursive: true });
+  for (const entry of readdirSync(plugins)) {
+    if (entry.endsWith(".jar")) {
+      rmSync(join(plugins, entry));
+    }
+  }
+  const installed: PreparedServer["installed"][number][] = [];
+  const install = (role: string, file: string): void => {
+    copyFileSync(file, join(plugins, basename(file)));
+    installed.push({ role, name: basename(file), sha256: sha256(file) });
+  };
+  install("helper", helperJar("velocity"));
+  for (const dependency of config.dependencies) {
+    if (dependency === "luckperms") {
+      const cached = readdirSync(cache).find((name) => /^LuckPerms-Velocity/i.test(name));
+      install(
+        "dependency",
+        cached === undefined ? await cacheLuckPerms(cache, "velocity") : join(cache, cached),
+      );
+    } else {
+      const name = dependency.name ?? `${dependency.sha256.slice(0, 12)}.jar`;
+      install("dependency", await downloadVerified(dependency.url, dependency.sha256, cache, name));
+    }
+  }
+  if (!control) {
+    for (const jar of config.plugins) {
+      install("plugin under test", jar);
+    }
+  }
+  return { dir, velocityBuild: build, installed };
+}
+
+async function getVelocityBuild(version: string): Promise<number | null> {
+  try {
+    const response = await fetch(
+      `https://fill.papermc.io/v3/projects/velocity/versions/${version}/builds/latest`,
+    );
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return ((await response.json()) as { id: number }).id;
+  } catch (error) {
+    console.warn(
+      `Could not reach the Velocity API (${(error as Error).message}); using the cached build.`,
+    );
+    return null;
+  }
+}
+
 /** Runs the project's scenarios and writes `report.md` and `results.json`. Returns the exit code. */
 export async function runProject(config: ResolvedConfig, options: RunOptions): Promise<number> {
+  if (config.platform === "velocity") {
+    return await runProxyProject(config, options);
+  }
   const prepared = await prepareServer(config, options.refresh, options.control ?? false);
-  const all = await loadScenarios(config.scenarios);
+  const all = await loadPlatformScenarios(config);
   const unknown = options.only.filter((id) => !all.some((s) => s.id === id));
   const selected = options.only.length === 0 ? all : all.filter((s) => options.only.includes(s.id));
   if (unknown.length > 0 || selected.length === 0) {
@@ -232,7 +329,7 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
   }
 
   const out = resolve(options.out ?? join(config.dir, ".e2e", "report"));
-  const recorder = await runScenarios(selected, {
+  const recorder = await runScenarios(selected as Scenario[], {
     parallel: options.parallel,
     basePort: options.basePort,
     cds: options.cds,
@@ -257,10 +354,90 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
       : []),
     `- Commit: ${commit}${dirty}`,
     `- Paper: ${config.minecraft} build ${prepared.paperBuild}`,
-    `- Java: ${tryRun(options.java, ["-version"]).split("\n")[0] ?? "unknown"}`,
+    `- Java: ${javaVersion(options.java)}`,
     `- Client protocol: ${prepared.clientVersion}${prepared.needsTranslation ? " (translated by ViaVersion/ViaBackwards: client-side display may differ from a native client)" : " (native)"}`,
     "- Installed jars:",
     ...prepared.installed.map(
+      (jar) => `  - ${jar.role}: ${jar.name} (sha256 ${jar.sha256.slice(0, 12)})`,
+    ),
+    "",
+  ].join("\n");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "report.md"), `${header}\n${recorder.toMarkdown()}\n`);
+  writeFileSync(join(out, "results.json"), JSON.stringify(recorder.results, null, 2));
+  console.log(`${header}\n${recorder.toMarkdown()}`);
+  console.log(`Report: ${join(out, "report.md")}`);
+  return recorder.summary().FAIL > 0 ? 1 : 0;
+}
+
+async function loadPlatformScenarios(config: ResolvedConfig): Promise<AnyScenario[]> {
+  const all = await loadScenarios(config.scenarios);
+  const wrong = all.filter(
+    (scenario) => ("platform" in scenario ? "velocity" : "paper") !== config.platform,
+  );
+  if (wrong.length > 0) {
+    throw new Error(
+      `The project's platform is ${config.platform}, but ${wrong.map((s) => s.id).join(", ")} ${config.platform === "paper" ? "use defineProxyScenario" : "use defineScenario"}.`,
+    );
+  }
+  return all;
+}
+
+function select<T extends AnyScenario>(all: readonly T[], only: readonly string[]): T[] {
+  const unknown = only.filter((id) => !all.some((s) => s.id === id));
+  const selected = only.length === 0 ? [...all] : all.filter((s) => only.includes(s.id));
+  if (unknown.length > 0 || selected.length === 0) {
+    throw new Error(
+      `No scenario matches --only ${unknown.join(", ")}. Known: ${all.map((s) => s.id).join(", ")}`,
+    );
+  }
+  return selected;
+}
+
+async function runProxyProject(config: ResolvedConfig, options: RunOptions): Promise<number> {
+  if (config.minecraft === "") {
+    throw new Error(
+      'platform velocity needs "backend": { "minecraft": "<Paper version>" } in the config.',
+    );
+  }
+  const proxy = await prepareProxy(config, options.refresh, options.control ?? false);
+  const backend = await prepareServer(
+    { ...config, platform: "paper", plugins: [], dependencies: [] },
+    options.refresh,
+    false,
+  );
+  const all = await loadPlatformScenarios(config);
+  const selected = select(all, options.only) as ProxyScenario[];
+  const out = resolve(options.out ?? join(config.dir, ".e2e", "report"));
+  const recorder = await runProxyScenarios(selected, {
+    proxyDir: proxy.dir,
+    backendDir: backend.dir,
+    java: options.java,
+    clientVersion: backend.clientVersion,
+    resetPaths: ["plugins/E2EHelper", ...config.reset],
+    parallel: options.parallel,
+    basePort: options.basePort,
+    cds: options.cds,
+    ...(options.recordPackets === undefined ? {} : { recordPackets: options.recordPackets }),
+    logDir: join(out, "logs"),
+  });
+  const commit = tryRun("git", ["rev-parse", "HEAD"], config.dir);
+  const dirty =
+    tryRun("git", ["status", "--porcelain"], config.dir) !== "" ? " (uncommitted changes)" : "";
+  const header = [
+    ...(options.control === true
+      ? [
+          "**CONTROL RUN: the plugin under test is not installed.** Checks of the plugin's behavior are expected to FAIL here; that shows they can.",
+          "",
+        ]
+      : []),
+    `- Commit: ${commit}${dirty}`,
+    `- Velocity: ${config.velocity ?? "unknown"} build ${proxy.velocityBuild}`,
+    `- Backend servers: Paper ${config.minecraft} build ${backend.paperBuild} (plain, without the plugin under test)`,
+    `- Java: ${javaVersion(options.java)}`,
+    `- Client protocol: ${backend.clientVersion}${backend.needsTranslation ? " (the backends run ViaVersion/ViaBackwards: client-side display may differ from a native client)" : " (native)"}`,
+    "- Installed jars (proxy):",
+    ...proxy.installed.map(
       (jar) => `  - ${jar.role}: ${jar.name} (sha256 ${jar.sha256.slice(0, 12)})`,
     ),
     "",

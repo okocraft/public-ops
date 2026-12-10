@@ -63,6 +63,10 @@ export const KNOWN_SERVER_NOISE: readonly RegExp[] = [/No key layers in MapLike\
 export const DEFAULT_JVM_ARGS: readonly string[] = ["-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1"];
 
 export interface PaperServerOptions {
+  /** `paper` (default) or `velocity`: the proxy is started from `velocity.toml` and stopped with `shutdown`. */
+  readonly kind?: "paper" | "velocity";
+  /** The content of `velocity.toml` (kind `velocity` only). */
+  readonly velocityConfig?: string;
   /** Working directory of the server. Contains `paper.jar` unless `jar` is given. */
   readonly dir: string;
   /** Jar to run; a relative path is resolved against `dir`. */
@@ -106,8 +110,15 @@ export class PaperServer {
 
   async start(timeoutMs = 180_000): Promise<void> {
     mkdirSync(this.dir, { recursive: true });
-    writeFileSync(join(this.dir, "eula.txt"), "eula=true\n");
-    writeFileSync(join(this.dir, "server.properties"), serverProperties(this.#options.properties));
+    if (this.#options.kind === "velocity") {
+      writeFileSync(join(this.dir, "velocity.toml"), this.#options.velocityConfig ?? "");
+    } else {
+      writeFileSync(join(this.dir, "eula.txt"), "eula=true\n");
+      writeFileSync(
+        join(this.dir, "server.properties"),
+        serverProperties(this.#options.properties),
+      );
+    }
     // `lines` survives a restart; match only the `Done` of this start, not one from a previous run.
     const startMark = this.mark();
     const java = this.#options.java ?? "java";
@@ -117,8 +128,8 @@ export class PaperServer {
         ...(this.#options.jvmArgs ?? DEFAULT_JVM_ARGS),
         `-Xmx${this.#options.memory ?? "1G"}`,
         "-jar",
-        this.#options.jar ?? "paper.jar",
-        "--nogui",
+        this.#options.jar ?? (this.#options.kind === "velocity" ? "velocity.jar" : "paper.jar"),
+        ...(this.#options.kind === "velocity" ? [] : ["--nogui"]),
       ],
       { cwd: this.dir },
     );
@@ -218,7 +229,7 @@ export class PaperServer {
 
   /** Stops the server gracefully, which also flushes plugin data to disk. */
   async stop(): Promise<void> {
-    this.command("stop");
+    this.command(this.#options.kind === "velocity" ? "shutdown" : "stop");
     await this.#exited;
     this.#process = null;
   }

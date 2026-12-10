@@ -15,6 +15,18 @@ export interface ReceivedPacket {
   readonly data: unknown;
 }
 
+/** The login was refused (the proxy or the server kicked the bot before it spawned). */
+export class JoinRefused extends Error {
+  /** The kick reason as plain text. */
+  readonly reason: string;
+
+  constructor(username: string, reason: unknown) {
+    const text = typeof reason === "string" ? reason : JSON.stringify(reason);
+    super(`${username} was refused: ${text}`);
+    this.reason = text;
+  }
+}
+
 export interface TestBotOptions {
   readonly username: string;
   /** Client protocol version. See {@link chooseClientVersion}. */
@@ -200,6 +212,11 @@ export class TestBot {
       bot.once("spawn", () => {
         clearTimeout(timer);
         resolve();
+      });
+      // A server that refuses the login says why; do not wait for the timeout.
+      bot.once("kicked", (reason) => {
+        clearTimeout(timer);
+        reject(new JoinRefused(this.username, reason));
       });
     });
     if (this.#options.locale !== undefined) {

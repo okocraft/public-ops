@@ -1,7 +1,5 @@
 package net.okocraft.e2ehelper;
 
-import java.util.Locale;
-import java.util.UUID;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
@@ -24,6 +22,9 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Test-only console commands for end-to-end tests. Every result is logged as a single line

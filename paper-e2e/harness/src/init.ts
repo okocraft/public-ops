@@ -24,6 +24,10 @@ export interface InitOptions {
   readonly minecraft?: string;
   /** Name of the plugin under test; by default taken from the jar in `build/libs`. */
   readonly pluginName?: string;
+  /** `paper` (default) or `velocity`. */
+  readonly platform?: "paper" | "velocity";
+  /** velocity: the Paper version of the backend servers. */
+  readonly backendMinecraft?: string;
 }
 
 /** `Hugs-1.5.jar` → `Hugs`. */
@@ -34,12 +38,23 @@ export function pluginNameOfJar(file: string): string | null {
 /** Writes the E2E folder of a repository. Existing files are never overwritten. Returns what it wrote. */
 export function init(options: InitOptions): string[] {
   const dir = resolve(options.root, options.dir);
+  const platform = options.platform ?? "paper";
   const catalog = join(options.root, "gradle", "libs.versions.toml");
-  const hasPaperEntry = existsSync(catalog) && /^paper\s*=/m.test(readFileSync(catalog, "utf8"));
-  if (options.minecraft === undefined && !hasPaperEntry) {
+  const catalogText = existsSync(catalog) ? readFileSync(catalog, "utf8") : "";
+  if (platform === "paper" && options.minecraft === undefined && !/^paper\s*=/m.test(catalogText)) {
     throw new Error(
       "No `paper` version in gradle/libs.versions.toml. Pass --minecraft <version> (for example 26.3).",
     );
+  }
+  if (platform === "velocity") {
+    if (options.backendMinecraft === undefined) {
+      throw new Error(
+        "A velocity project needs the Paper version of its backends: pass --backend-minecraft <version> (for example 26.3).",
+      );
+    }
+    if (!/^velocity\s*=/m.test(catalogText)) {
+      throw new Error("No `velocity` version in gradle/libs.versions.toml.");
+    }
   }
   const libs = join(options.root, "build", "libs");
   const jar = existsSync(libs)
@@ -49,11 +64,24 @@ export function init(options: InitOptions): string[] {
     options.pluginName ?? (jar === undefined ? "MyPlugin" : (pluginNameOfJar(jar) ?? "MyPlugin"));
 
   const up = relative(dir, options.root) || ".";
+  const versions =
+    platform === "velocity"
+      ? {
+          platform: "velocity",
+          velocity: { fromCatalog: `${up}/gradle/libs.versions.toml#velocity` },
+          backend: { minecraft: options.backendMinecraft },
+        }
+      : {
+          minecraft: options.minecraft ?? { fromCatalog: `${up}/gradle/libs.versions.toml#paper` },
+        };
   const config = {
-    minecraft: options.minecraft ?? { fromCatalog: `${up}/gradle/libs.versions.toml#paper` },
+    ...versions,
     plugins: [`${up}/build/libs/${pluginName}-*.jar`],
     dependencies: [],
-    reset: [`plugins/${pluginName}`, "ops.json", "usercache.json"],
+    reset:
+      platform === "velocity"
+        ? [`plugins/${pluginName.toLowerCase()}`]
+        : [`plugins/${pluginName}`, "ops.json", "usercache.json"],
   };
   const files: Record<string, string> = {
     "e2e.config.json": `${JSON.stringify(config, null, 2)}\n`,
@@ -93,7 +121,8 @@ export function init(options: InitOptions): string[] {
       2,
     )}\n`,
     ".gitignore": "node_modules/\n.e2e/\n",
-    "op-000-smoke.scenario.ts": smokeScenario(pluginName),
+    "op-000-smoke.scenario.ts":
+      platform === "velocity" ? proxySmokeScenario(pluginName) : smokeScenario(pluginName),
   };
   const written: string[] = [];
   mkdirSync(dir, { recursive: true });
@@ -130,6 +159,44 @@ export default defineScenario({
     recorder.check(
       "OP-000:errors",
       "The server log has no errors",
+      errors.length === 0,
+      errors.length === 0 ? "no ERROR/FATAL lines" : errors.join("\\n"),
+    );
+  },
+});
+`;
+}
+
+function proxySmokeScenario(pluginName: string): string {
+  return `import { defineProxyScenario } from "@okocraft/paper-e2e";
+
+/**
+ * The baseline every proxy plugin gets: it loads without errors, and a player can join through the
+ * proxy and ends up on the first backend. Replace it with the planned operations of TESTING.md.
+ */
+export default defineProxyScenario({
+  id: "OP-000",
+  title: "${pluginName} loads without errors and a player can join",
+  bots: ["Alice"],
+  async run(env, recorder) {
+    const loaded = env.proxy.lines.filter((line) => line.includes("Loaded plugin") && line.toLowerCase().includes("${pluginName.toLowerCase()}"));
+    recorder.check(
+      "OP-000:load",
+      "${pluginName} is loaded",
+      loaded.length === 1,
+      \`log lines: \${JSON.stringify(loaded)}\`,
+    );
+    const server = await env.serverOf("Alice");
+    recorder.check(
+      "OP-000:join",
+      "Alice joins through the proxy and ends up on the first backend",
+      server === "lobby",
+      \`Alice is on \${String(server)}\`,
+    );
+    const errors = env.proxy.errors();
+    recorder.check(
+      "OP-000:errors",
+      "The proxy log has no errors",
       errors.length === 0,
       errors.length === 0 ? "no ERROR/FATAL lines" : errors.join("\\n"),
     );

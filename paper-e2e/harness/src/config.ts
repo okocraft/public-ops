@@ -8,9 +8,19 @@ export type DependencySpec =
 
 /** `e2e.config.json` as written by a person; see {@link parseConfig}. */
 export interface RawConfig {
-  readonly platform?: "paper";
-  /** A Minecraft version, or where to read it from (the Paper version of the version catalog). */
-  readonly minecraft: string | { readonly fromCatalog: string };
+  readonly platform?: "paper" | "velocity";
+  /**
+   * paper: the Minecraft version, or where to read it from (the Paper version of the version
+   * catalog). velocity: not used (see `backend`).
+   */
+  readonly minecraft?: string | { readonly fromCatalog: string };
+  /** velocity: the Velocity version, or where to read it from (a plain version such as `4.3.1`). */
+  readonly velocity?: string | { readonly fromCatalog: string };
+  /**
+   * velocity: the Paper version of the backend servers the players stay on, for example
+   * `{ "minecraft": "26.3" }`. A plain Paper without plugins; the plugin under test runs on the proxy.
+   */
+  readonly backend?: { readonly minecraft: string };
   /** Globs of the plugin jars to install, relative to the config file. */
   readonly plugins: readonly string[];
   readonly dependencies?: readonly DependencySpec[];
@@ -22,11 +32,13 @@ export interface RawConfig {
 
 export interface ResolvedConfig {
   readonly dir: string;
-  readonly platform: "paper";
-  /** The Minecraft version, such as `26.3`. */
+  readonly platform: "paper" | "velocity";
+  /** The Minecraft version of the Paper server (or of the backends of a proxy), such as `26.3`. */
   readonly minecraft: string;
   /** The Paper build the project compiles against, when the catalog pins one. */
   readonly build: number | null;
+  /** The Velocity version (platform `velocity`). */
+  readonly velocity: string | null;
   readonly plugins: readonly string[];
   readonly dependencies: readonly DependencySpec[];
   readonly reset: readonly string[];
@@ -52,18 +64,35 @@ export function parseConfig(json: unknown): RawConfig {
     fail("The config must be a JSON object.");
   }
   const object = json as Record<string, unknown>;
-  const known = ["platform", "minecraft", "plugins", "dependencies", "reset", "scenarios"];
+  const known = [
+    "platform",
+    "minecraft",
+    "velocity",
+    "backend",
+    "plugins",
+    "dependencies",
+    "reset",
+    "scenarios",
+  ];
   const unknown = Object.keys(object).filter((key) => !known.includes(key));
   if (unknown.length > 0) {
     fail(`Unknown key(s) in the config: ${unknown.join(", ")}. Known: ${known.join(", ")}.`);
   }
-  if (object["platform"] !== undefined && object["platform"] !== "paper") {
-    fail(`"platform" must be "paper".`);
+  const platform = object["platform"] ?? "paper";
+  if (platform !== "paper" && platform !== "velocity") {
+    fail(`"platform" must be "paper" or "velocity".`);
   }
-  const minecraft = object["minecraft"];
-  const catalog = (minecraft as { fromCatalog?: unknown } | null)?.fromCatalog;
-  if (typeof minecraft !== "string" && typeof catalog !== "string") {
-    fail(`"minecraft" must be a version such as "26.3" or { "fromCatalog": "<path>#<key>" }.`);
+  const versionKey = platform === "paper" ? "minecraft" : "velocity";
+  const version = object[versionKey];
+  const catalog = (version as { fromCatalog?: unknown } | null)?.fromCatalog;
+  if (typeof version !== "string" && typeof catalog !== "string") {
+    fail(
+      `"${versionKey}" must be a version or { "fromCatalog": "<path>#<key>" } (platform ${platform}).`,
+    );
+  }
+  const backend = object["backend"] as { minecraft?: unknown } | undefined;
+  if (platform === "velocity" && backend !== undefined && typeof backend.minecraft !== "string") {
+    fail(`"backend" must be { "minecraft": "<Paper version>" }.`);
   }
   const dependencies = (object["dependencies"] ?? []) as unknown[];
   if (!Array.isArray(dependencies)) {
@@ -85,9 +114,15 @@ export function parseConfig(json: unknown): RawConfig {
     }
   }
   return {
-    minecraft: minecraft as RawConfig["minecraft"],
+    platform,
+    ...(object["minecraft"] === undefined
+      ? {}
+      : { minecraft: object["minecraft"] as NonNullable<RawConfig["minecraft"]> }),
+    ...(object["velocity"] === undefined
+      ? {}
+      : { velocity: object["velocity"] as NonNullable<RawConfig["velocity"]> }),
+    ...(backend === undefined ? {} : { backend: backend as { minecraft: string } }),
     plugins: stringList(object["plugins"], "plugins"),
-    ...(object["platform"] === undefined ? {} : { platform: "paper" as const }),
     dependencies: dependencies as DependencySpec[],
     ...(object["reset"] === undefined ? {} : { reset: stringList(object["reset"], "reset") }),
     ...(object["scenarios"] === undefined
@@ -104,6 +139,11 @@ export function readCatalogVersion(
   reference: string,
   baseDir: string,
 ): { minecraft: string; build: number | null } {
+  return parsePaperVersion(readCatalogValue(reference, baseDir));
+}
+
+/** The raw string of a `[versions]` entry: `<path>#<key>`. */
+export function readCatalogValue(reference: string, baseDir: string): string {
   const [path, key] = reference.split("#");
   if (path === undefined || key === undefined || key === "") {
     fail(`"fromCatalog" must be "<path>#<key>", got "${reference}".`);
@@ -121,7 +161,7 @@ export function readCatalogVersion(
   if (line?.[1] === undefined) {
     fail(`No version "${key}" in [versions] of ${file}.`);
   }
-  return parsePaperVersion(line[1]);
+  return line[1];
 }
 
 /** `26.3.build.273-stable` → 26.3, build 273; `1.21.4-R0.1-SNAPSHOT` → 1.21.4, no build. */
@@ -160,15 +200,27 @@ export function loadConfig(file: string): ResolvedConfig {
     fail(`${path} is not valid JSON: ${(error as Error).message}`);
   }
   const raw = parseConfig(json);
-  const version =
-    typeof raw.minecraft === "string"
-      ? { minecraft: raw.minecraft, build: null }
-      : readCatalogVersion(raw.minecraft.fromCatalog, dir);
+  const platform = raw.platform ?? "paper";
+  const fromCatalog = (value: string | { readonly fromCatalog: string }): string =>
+    typeof value === "string" ? value : readCatalogValue(value.fromCatalog, dir);
+  let version: { minecraft: string; build: number | null } = { minecraft: "", build: null };
+  let velocity: string | null = null;
+  if (platform === "paper") {
+    const minecraft = raw.minecraft as string | { readonly fromCatalog: string };
+    version =
+      typeof minecraft === "string"
+        ? { minecraft, build: null }
+        : readCatalogVersion(minecraft.fromCatalog, dir);
+  } else {
+    velocity = fromCatalog(raw.velocity as string | { readonly fromCatalog: string });
+    version = { minecraft: raw.backend?.minecraft ?? "", build: null };
+  }
   return {
     dir,
-    platform: "paper",
+    platform,
     minecraft: version.minecraft,
     build: version.build,
+    velocity,
     plugins: expand(raw.plugins, dir, "plugin jar"),
     dependencies: raw.dependencies ?? [],
     reset: raw.reset ?? [],

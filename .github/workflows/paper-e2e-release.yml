@@ -1,0 +1,66 @@
+name: Paper E2E release
+# Builds the helper plugins and the package, and attaches the tarball to a GitHub Release
+# (paper-e2e-v<version>). Repositories depend on that tarball by URL (see paper-e2e/README.md).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release; must equal `version` in paper-e2e/harness/package.json"
+        required: true
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: paper-e2e/harness
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          working-directory: paper-e2e/harness
+          runtime: node@26
+          cache: true
+          save-cache: false
+          require-lockfile: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+      - name: Check the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Invalid version: $VERSION"; exit 1; }
+          actual="$(node -p "require('./package.json').version")"
+          [ "$actual" = "$VERSION" ] || { echo "package.json has $actual, not $VERSION"; exit 1; }
+          if gh release view "paper-e2e-v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "paper-e2e-v$VERSION already exists"; exit 1
+          fi
+      - run: pnpm run check
+      - name: Pack (helper plugins, build, tarball)
+        run: pnpm run pack
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          file="okocraft-paper-e2e-$VERSION.tgz"
+          [ -f "$file" ] || { echo "$file was not produced"; ls; exit 1; }
+          sha256sum "$file" > "$file.sha256"
+          prerelease=()
+          if [[ "$VERSION" == 0.* || "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "paper-e2e-v$VERSION" "$file" "$file.sha256" \
+            -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Paper E2E $VERSION" "${prerelease[@]}" \
+            --notes "The \`@okocraft/paper-e2e\` package $VERSION: the harness, the CLI and both helper plugins. Install by URL (see paper-e2e/README.md). SHA-256 is in the attached .sha256 file."

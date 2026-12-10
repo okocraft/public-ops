@@ -1,4 +1,4 @@
-import { TestBot, type BotSpec } from "./bot.ts";
+import { JoinRefused, TestBot, type BotSpec } from "./bot.ts";
 import { parseHelperLine, toPosition, type HelperLine, type PlayerPosition } from "./helper-log.ts";
 import { PaperServer, type PaperServerOptions } from "./paper.ts";
 import { sleep } from "./text.ts";
@@ -15,58 +15,61 @@ export interface E2eEnvOptions {
   readonly port?: number;
 }
 
-/** A running test server plus the bots connected to it. */
-export class E2eEnv {
-  readonly server: PaperServer;
+/**
+ * What every environment shares: the bots, and the helper plugin's console of the server the bots
+ * connect to. {@link E2eEnv} is a Paper server; {@link ProxyEnv} is a Velocity proxy.
+ */
+export abstract class BotEnv {
   readonly bots: Record<string, TestBot> = {};
-  readonly #options: E2eEnvOptions;
+  protected readonly clientVersion: string;
+  protected readonly recordPackets: RegExp | undefined;
+  protected readonly botPort: number;
 
-  constructor(options: E2eEnvOptions) {
-    this.#options = options;
-    this.server = new PaperServer({
-      ...options.server,
-      properties: { ...options.server.properties, "server-port": String(options.port ?? 25565) },
-    });
+  protected constructor(options: {
+    clientVersion: string;
+    recordPackets?: RegExp | undefined;
+    port?: number | undefined;
+  }) {
+    this.clientVersion = options.clientVersion;
+    this.recordPackets = options.recordPackets;
+    this.botPort = options.port ?? 25565;
   }
 
-  /** Starts the server. With `fresh`, worlds and `resetPaths` are deleted first. */
-  async start(
-    options: {
-      fresh?: boolean;
-      setupCommands?: readonly string[];
-      /** Files to write (path relative to the server directory) before the server starts. */
-      files?: Readonly<Record<string, string>>;
-    } = {},
-  ): Promise<void> {
-    if (options.fresh ?? true) {
-      this.server.reset(this.#options.resetPaths);
-    }
-    this.server.writeFiles(options.files ?? {});
-    await this.server.start();
-    for (const command of options.setupCommands ?? []) {
-      this.server.command(command);
-      await sleep(300);
-    }
-  }
+  /** The console that the helper commands run on: the server (or proxy) the bots connect to. */
+  protected abstract get console(): PaperServer;
 
   /** Connects bots. A bare name uses the defaults; an object sets per-bot options. */
   async join(...specs: BotSpec[]): Promise<void> {
     for (const spec of specs) {
       const options = typeof spec === "string" ? { username: spec } : spec;
       const defaults =
-        this.#options.recordPackets === undefined
-          ? {}
-          : { recordPackets: this.#options.recordPackets };
+        this.recordPackets === undefined ? {} : { recordPackets: this.recordPackets };
       const bot = new TestBot({
         ...defaults,
         ...options,
-        version: this.#options.clientVersion,
-        port: this.#options.port ?? 25565,
+        version: this.clientVersion,
+        port: this.botPort,
       });
       await bot.join();
       this.bots[options.username] = bot;
     }
     await sleep(2500); // let chunks and sessions settle
+  }
+
+  /**
+   * Tries to connect a bot and reports the outcome instead of throwing when the login is refused
+   * (for a plugin that denies logins). On success the bot is available as `env.bot(name)`.
+   */
+  async tryJoin(spec: BotSpec): Promise<{ joined: true } | { joined: false; reason: string }> {
+    try {
+      await this.join(spec);
+      return { joined: true };
+    } catch (error) {
+      if (error instanceof JoinRefused) {
+        return { joined: false, reason: error.reason };
+      }
+      throw error;
+    }
   }
 
   bot(name: string): TestBot {
@@ -90,6 +93,104 @@ export class E2eEnv {
     bot.chat(text);
     await sleep(waitMs);
     return bot.messages.map((message) => message.text);
+  }
+
+  /**
+   * Sends a chat message or command as a bot and returns the plain texts it received, as soon as a
+   * message matches `until` (or after `timeoutMs`). Use it for "the bot must receive X" checks;
+   * "the bot must not receive X" checks still need {@link say}'s fixed window plus a control.
+   */
+  async sayUntil(name: string, text: string, until: RegExp, timeoutMs = 3000): Promise<string[]> {
+    const bot = this.bot(name);
+    bot.clear();
+    bot.chat(text);
+    await bot.waitFor(() => bot.messages.some((message) => until.test(message.text)), timeoutMs);
+    await sleep(100); // let messages that follow the match arrive
+    return bot.messages.map((message) => message.text);
+  }
+
+  /**
+   * Runs a helper plugin command and returns the structured `E2E` lines it printed. Returns as
+   * soon as the first helper line appears; `timeoutMs` only matters for a command that prints none.
+   */
+  async helper(command: string, timeoutMs = 1500): Promise<HelperLine[]> {
+    const lines = await this.console.runUntil(command, /\bE2E [A-Z0-9_]+/, timeoutMs);
+    return lines.flatMap((line) => {
+      const parsed = parseHelperLine(line);
+      return parsed === null ? [] : [parsed];
+    });
+  }
+
+  /**
+   * Polls an asynchronous condition (for example `async () => (await env.count(...)) === 0`) until
+   * it holds or `timeoutMs` passes, and returns whether it held. Prefer it to a fixed sleep for
+   * "must happen" checks; it returns as soon as the condition holds.
+   */
+  async waitUntil(
+    condition: () => boolean | Promise<boolean>,
+    timeoutMs = 5000,
+    pollMs = 200,
+  ): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (await condition()) {
+        return true;
+      }
+      await sleep(pollMs);
+    }
+    return await condition();
+  }
+
+  protected async quitBots(): Promise<void> {
+    for (const bot of Object.values(this.bots)) {
+      await bot.quit();
+    }
+    for (const name of Object.keys(this.bots)) {
+      delete this.bots[name];
+    }
+  }
+}
+
+/** A running Paper test server plus the bots connected to it. */
+export class E2eEnv extends BotEnv {
+  readonly server: PaperServer;
+  readonly #options: E2eEnvOptions;
+
+  constructor(options: E2eEnvOptions) {
+    super({
+      clientVersion: options.clientVersion,
+      recordPackets: options.recordPackets,
+      port: options.port,
+    });
+    this.#options = options;
+    this.server = new PaperServer({
+      ...options.server,
+      properties: { ...options.server.properties, "server-port": String(options.port ?? 25565) },
+    });
+  }
+
+  protected get console(): PaperServer {
+    return this.server;
+  }
+
+  /** Starts the server. With `fresh`, worlds and `resetPaths` are deleted first. */
+  async start(
+    options: {
+      fresh?: boolean;
+      setupCommands?: readonly string[];
+      /** Files to write (path relative to the server directory) before the server starts. */
+      files?: Readonly<Record<string, string>>;
+    } = {},
+  ): Promise<void> {
+    if (options.fresh ?? true) {
+      this.server.reset(this.#options.resetPaths);
+    }
+    this.server.writeFiles(options.files ?? {});
+    await this.server.start();
+    for (const command of options.setupCommands ?? []) {
+      this.server.command(command);
+      await sleep(300);
+    }
   }
 
   /**
@@ -151,32 +252,6 @@ export class E2eEnv {
   }
 
   /**
-   * Sends a chat message or command as a bot and returns the plain texts it received, as soon as a
-   * message matches `until` (or after `timeoutMs`). Use it for "the bot must receive X" checks;
-   * "the bot must not receive X" checks still need {@link say}'s fixed window plus a control.
-   */
-  async sayUntil(name: string, text: string, until: RegExp, timeoutMs = 3000): Promise<string[]> {
-    const bot = this.bot(name);
-    bot.clear();
-    bot.chat(text);
-    await bot.waitFor(() => bot.messages.some((message) => until.test(message.text)), timeoutMs);
-    await sleep(100); // let messages that follow the match arrive
-    return bot.messages.map((message) => message.text);
-  }
-
-  /**
-   * Runs a helper plugin command and returns the structured `E2E` lines it printed. Returns as
-   * soon as the first helper line appears; `timeoutMs` only matters for a command that prints none.
-   */
-  async helper(command: string, timeoutMs = 1500): Promise<HelperLine[]> {
-    const lines = await this.server.runUntil(command, /\bE2E [A-Z0-9_]+/, timeoutMs);
-    return lines.flatMap((line) => {
-      const parsed = parseHelperLine(line);
-      return parsed === null ? [] : [parsed];
-    });
-  }
-
-  /**
    * Plays a sound to a bot through the helper plugin (the Adventure API, as plugins do) and returns
    * the registry id the client receives, so that later `bot.sounds` can be recognized:
    * `sound.id === await env.learnSound("Alice", "minecraft:entity.cat.purr")`. The client's
@@ -211,26 +286,6 @@ export class E2eEnv {
     return this.server.runUntil(`lp user ${name} permission ${action}`, /\[LP\]/, 3000, 150);
   }
 
-  /**
-   * Polls an asynchronous condition (for example `async () => (await env.count(...)) === 0`) until
-   * it holds or `timeoutMs` passes, and returns whether it held. Prefer it to a fixed sleep for
-   * "must happen" checks; it returns as soon as the condition holds.
-   */
-  async waitUntil(
-    condition: () => boolean | Promise<boolean>,
-    timeoutMs = 5000,
-    pollMs = 200,
-  ): Promise<boolean> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (await condition()) {
-        return true;
-      }
-      await sleep(pollMs);
-    }
-    return await condition();
-  }
-
   /** Counts the blocks of `material` (for example `oak_leaves`) in a cuboid of the first world. */
   async count(
     material: string,
@@ -257,12 +312,7 @@ export class E2eEnv {
   }
 
   async stop(): Promise<void> {
-    for (const bot of Object.values(this.bots)) {
-      await bot.quit();
-    }
-    for (const name of Object.keys(this.bots)) {
-      delete this.bots[name];
-    }
+    await this.quitBots();
     await this.server.stop();
   }
 }
