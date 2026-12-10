@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import {
+  ConfigError,
+  loadConfig,
+  parseConfig,
+  parsePaperVersion,
+  readCatalogVersion,
+} from "./config.ts";
+
+function project(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-config-"));
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
+  return dir;
+}
+
+describe("parsePaperVersion", () => {
+  it("reads the Minecraft version and the build", () => {
+    assert.deepEqual(parsePaperVersion("26.3.build.273-stable"), { minecraft: "26.3", build: 273 });
+    assert.deepEqual(parsePaperVersion("26.1.2.build.5-alpha"), { minecraft: "26.1.2", build: 5 });
+    assert.deepEqual(parsePaperVersion("1.21.4-R0.1-SNAPSHOT"), {
+      minecraft: "1.21.4",
+      build: null,
+    });
+  });
+
+  it("rejects what is not a version", () => {
+    assert.throws(() => parsePaperVersion("latest"), ConfigError);
+  });
+});
+
+describe("readCatalogVersion", () => {
+  const catalog =
+    '[versions]\njunit = "6.1.3"\npaper = "26.3.build.273-stable"\n\n[libraries]\npaper = { module = "x:y", version.ref = "paper" }\n';
+
+  it("reads a key of [versions]", () => {
+    const dir = project({ "gradle/libs.versions.toml": catalog });
+    assert.deepEqual(readCatalogVersion("gradle/libs.versions.toml#paper", dir), {
+      minecraft: "26.3",
+      build: 273,
+    });
+  });
+
+  it("does not read a key outside [versions]", () => {
+    const dir = project({ "libs.toml": '[libraries]\npaper = "26.3"\n' });
+    assert.throws(() => readCatalogVersion("libs.toml#paper", dir), /No version "paper"/);
+  });
+
+  it("explains a missing file", () => {
+    assert.throws(() => readCatalogVersion("none.toml#paper", tmpdir()), /does not exist/);
+  });
+});
+
+describe("parseConfig", () => {
+  it("accepts the documented shape", () => {
+    const config = parseConfig({
+      minecraft: { fromCatalog: "../libs.versions.toml#paper" },
+      plugins: ["../build/libs/*.jar"],
+      dependencies: ["luckperms", { url: "https://example.com/a.jar", sha256: "a".repeat(64) }],
+      reset: ["plugins/X"],
+    });
+    assert.equal(config.dependencies?.length, 2);
+  });
+
+  it("rejects unknown keys, so that a typo is not ignored", () => {
+    assert.throws(() => parseConfig({ minecraft: "26.3", plugins: [], plugin: [] }), /Unknown key/);
+  });
+
+  it("requires a checksum for a downloaded dependency", () => {
+    assert.throws(
+      () =>
+        parseConfig({ minecraft: "26.3", plugins: [], dependencies: [{ url: "https://x/a.jar" }] }),
+      /sha256/,
+    );
+  });
+});
+
+describe("loadConfig", () => {
+  it("resolves globs relative to the config file", () => {
+    const dir = project({
+      "e2e/e2e.config.json": JSON.stringify({
+        minecraft: "26.3",
+        plugins: ["../build/libs/*.jar"],
+      }),
+      "e2e/op-001.scenario.ts": "",
+      "build/libs/Plugin-1.0.jar": "",
+    });
+    const config = loadConfig(join(dir, "e2e/e2e.config.json"));
+    assert.deepEqual(config.plugins, [join(dir, "build/libs/Plugin-1.0.jar")]);
+    assert.deepEqual(config.scenarios, [join(dir, "e2e/op-001.scenario.ts")]);
+  });
+
+  it("says that the build has to run when no jar matches", () => {
+    const dir = project({
+      "e2e/e2e.config.json": JSON.stringify({
+        minecraft: "26.3",
+        plugins: ["../build/libs/*.jar"],
+      }),
+      "e2e/a.scenario.ts": "",
+    });
+    assert.throws(() => loadConfig(join(dir, "e2e/e2e.config.json")), /Did the build run/);
+  });
+});

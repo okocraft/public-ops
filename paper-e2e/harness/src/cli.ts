@@ -1,126 +1,104 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+#!/usr/bin/env node
 import { resolve } from "node:path";
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { chooseClientVersion } from "./bot.ts";
-import { downloadHangarPlugin, downloadLuckPerms, downloadPaper } from "./download.ts";
-import { runScenarios } from "./runner.ts";
-import type { Scenario } from "./scenario.ts";
+import { ConfigError, loadConfig } from "./config.ts";
+import { init } from "./init.ts";
+import { runProject } from "./project.ts";
 
 const USAGE = `Usage:
-  node src/cli.ts prepare --dir <server-dir> --minecraft <version> [--translate] [--plugin luckperms]...
-  node src/cli.ts run --dir <server-dir> --minecraft <version> [--java <path>] [--out <dir>] [--reset <path>]... [--only <id>]... [--parallel <n>] [--base-port <port>] [--record-packets <regex>] [--no-cds] <scenario.ts>...
+  paper-e2e init [--dir e2e] [--minecraft <version>] [--plugin-name <name>]
+      Creates the E2E folder of the repository in the current directory (never overwrites a file).
+  paper-e2e run [--config <e2e.config.json>] [--only <id>]... [--parallel <n>] [--java <path>] [options]
+      Prepares the server (Paper, helper plugin, dependencies, your jars), runs the scenarios on a
+      fresh server each, and writes the report. Exit code 1 when a check fails.
 
---reset <path> (relative to <server-dir>, repeatable) is deleted before every scenario, in addition to the
-worlds. Use it for plugin data and for files such as ops.json, usercache.json or plugins/LuckPerms/*.
---only <id> (repeatable) runs just those scenarios, for re-running after a fix.
---parallel <n> runs up to n scenarios at the same time, each on its own server copy and port
-(base-port + worker number). Every scenario still gets a fresh server.
---record-packets <regex> sets the packet names every bot records (default: death and merchant packets),
-e.g. 'world_particles|sound_effect'. A bot declared with its own recordPackets keeps that.
---no-cds skips the class-data-sharing archive (<server-dir>/.e2e/app.jsa) that is created on the first
-run and shortens every server start.
-Each scenario's console log is saved to <out>/logs/<scenario id>.log.
+Options of run:
+  --config <file>        default: e2e/e2e.config.json, then e2e.config.json
+  --only <id>            run just this scenario (repeatable), to re-run after a fix
+  --parallel <n>         scenarios at the same time, each on its own server copy and port (default 1)
+  --java <path>          java executable (default: $JAVA_HOME/bin/java, then java)
+  --out <dir>            report directory (default <e2e dir>/.e2e/report)
+  --base-port <port>     port of the first server (default 25565)
+  --record-packets <re>  packet names every bot records, e.g. 'world_particles|sound_effect'
+  --no-cds               skip the class-data-sharing archive that shortens server starts
+  --refresh              download Paper and the plugins again
+  --control              control run: do not install the plugin under test (its checks should FAIL)
 
-Behind a proxy, run with NODE_USE_ENV_PROXY=1 so that downloads use HTTPS_PROXY.`;
+Behind a proxy, set NODE_USE_ENV_PROXY=1 so that downloads use HTTPS_PROXY.`;
 
-const { positionals, values } = parseArgs({
-  allowPositionals: true,
-  options: {
-    dir: { type: "string" },
-    minecraft: { type: "string" },
-    translate: { type: "boolean", default: false },
-    plugin: { type: "string", multiple: true, default: [] },
-    java: { type: "string", default: "java" },
-    out: { type: "string", default: ".e2e/report" },
-    reset: { type: "string", multiple: true, default: [] },
-    only: { type: "string", multiple: true, default: [] },
-    parallel: { type: "string", default: "1" },
-    "base-port": { type: "string", default: "25565" },
-    "no-cds": { type: "boolean", default: false },
-    "record-packets": { type: "string" },
-  },
-});
-
-const [command, ...files] = positionals;
-if (values.dir === undefined || values.minecraft === undefined || command === undefined) {
-  console.error(USAGE);
-  process.exit(2);
+function javaExecutable(): string {
+  const home = process.env["JAVA_HOME"];
+  return home !== undefined && existsSync(resolve(home, "bin", "java"))
+    ? resolve(home, "bin", "java")
+    : "java";
 }
-const dir = resolve(values.dir);
 
-if (command === "prepare") {
-  const paper = await downloadPaper(values.minecraft, dir);
-  console.log(`Paper ${paper.version} build ${paper.build} -> ${paper.file}`);
-  const client = chooseClientVersion(values.minecraft);
-  if (client.needsTranslation || values.translate) {
-    for (const slug of ["ViaVersion", "ViaBackwards"]) {
-      console.log(`${slug} -> ${await downloadHangarPlugin(slug, dir)}`);
-    }
+async function main(): Promise<number> {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: {
+      config: { type: "string" },
+      dir: { type: "string", default: "e2e" },
+      minecraft: { type: "string" },
+      "plugin-name": { type: "string" },
+      java: { type: "string" },
+      out: { type: "string" },
+      only: { type: "string", multiple: true, default: [] },
+      parallel: { type: "string", default: "1" },
+      "base-port": { type: "string", default: "25565" },
+      "record-packets": { type: "string" },
+      "no-cds": { type: "boolean", default: false },
+      refresh: { type: "boolean", default: false },
+      control: { type: "boolean", default: false },
+    },
+  });
+  const [command] = positionals;
+  if (command === "init") {
+    const written = init({
+      root: process.cwd(),
+      dir: values.dir,
+      ...(values.minecraft === undefined ? {} : { minecraft: values.minecraft }),
+      ...(values["plugin-name"] === undefined ? {} : { pluginName: values["plugin-name"] }),
+    });
     console.log(
-      `mineflayer cannot speak ${values.minecraft}; bots connect as ${client.version} through ViaVersion.`,
+      written.length === 0
+        ? "Nothing to write: the files exist."
+        : `Wrote:\n${written.map((f) => `  ${f}`).join("\n")}`,
     );
+    console.log("Next: pnpm install (in the e2e folder), build the plugin, then: pnpm run e2e");
+    return 0;
   }
-  for (const plugin of values.plugin) {
-    if (plugin !== "luckperms") {
-      throw new Error(`Unknown --plugin ${plugin}. Supported: luckperms`);
+  if (command === "run") {
+    const configFile =
+      values.config ?? ["e2e/e2e.config.json", "e2e.config.json"].find((file) => existsSync(file));
+    if (configFile === undefined) {
+      throw new ConfigError('No e2e.config.json. Run "paper-e2e init" first.');
     }
-    console.log(`LuckPerms -> ${await downloadLuckPerms(dir)}`);
-  }
-  console.log("Copy the plugin under test and the E2E helper plugin into <server-dir>/plugins.");
-} else if (command === "run") {
-  const client = chooseClientVersion(values.minecraft);
-  const plugins = existsSync(resolve(dir, "plugins")) ? readdirSync(resolve(dir, "plugins")) : [];
-  if (
-    client.needsTranslation &&
-    !(
-      plugins.some((f) => f.startsWith("ViaVersion")) &&
-      plugins.some((f) => f.startsWith("ViaBackwards"))
-    )
-  ) {
-    throw new Error(
-      "ViaVersion and ViaBackwards are required for this Minecraft version. Run `prepare` first.",
-    );
-  }
-  const scenarios: Scenario[] = [];
-  for (const file of files) {
-    const loaded = (await import(resolve(file))) as { default: Scenario | readonly Scenario[] };
-    scenarios.push(
-      ...(Array.isArray(loaded.default) ? loaded.default : [loaded.default as Scenario]),
-    );
-  }
-  const selected =
-    values.only.length === 0 ? scenarios : scenarios.filter((s) => values.only.includes(s.id));
-  const unknown = values.only.filter((id) => !scenarios.some((s) => s.id === id));
-  if (unknown.length > 0 || selected.length === 0) {
-    throw new Error(
-      `No scenario matches --only ${unknown.join(", ")}. Known: ${scenarios.map((s) => s.id).join(", ")}`,
-    );
-  }
-  const recorder = await runScenarios(selected, {
-    parallel: Number(values.parallel),
-    basePort: Number(values["base-port"]),
-    cds: !values["no-cds"],
-    env: {
-      server: { dir, java: values.java },
-      clientVersion: client.version,
-      resetPaths: values.reset,
+    return await runProject(loadConfig(configFile), {
+      java: values.java ?? javaExecutable(),
+      only: values.only,
+      parallel: Number(values.parallel),
+      basePort: Number(values["base-port"]),
+      cds: !values["no-cds"],
+      refresh: values.refresh,
+      control: values.control,
+      ...(values.out === undefined ? {} : { out: values.out }),
       ...(values["record-packets"] === undefined
         ? {}
         : { recordPackets: new RegExp(values["record-packets"], "i") }),
-    },
-    logDir: resolve(values.out, "logs"),
-  });
-  const header = [
-    `Minecraft/Paper server: ${values.minecraft}`,
-    `Client protocol: ${client.version}${client.needsTranslation ? " (translated by ViaVersion/ViaBackwards: client-side display may differ from a native client)" : " (native)"}`,
-    "",
-  ].join("\n");
-  mkdirSync(resolve(values.out), { recursive: true });
-  writeFileSync(resolve(values.out, "report.md"), `${header}${recorder.toMarkdown()}\n`);
-  writeFileSync(resolve(values.out, "results.json"), JSON.stringify(recorder.results, null, 2));
-  console.log(`${header}${recorder.toMarkdown()}`);
-  process.exit(recorder.summary().FAIL > 0 ? 1 : 0);
-} else {
+    });
+  }
   console.error(USAGE);
-  process.exit(2);
+  return 2;
+}
+
+try {
+  process.exit(await main());
+} catch (error) {
+  if (error instanceof ConfigError) {
+    console.error(`Config error: ${error.message}`);
+    process.exit(2);
+  }
+  throw error;
 }

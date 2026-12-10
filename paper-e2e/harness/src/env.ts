@@ -177,6 +177,28 @@ export class E2eEnv {
   }
 
   /**
+   * Plays a sound to a bot through the helper plugin (the Adventure API, as plugins do) and returns
+   * the registry id the client receives, so that later `bot.sounds` can be recognized:
+   * `sound.id === await env.learnSound("Alice", "minecraft:entity.cat.purr")`. The client's
+   * registry data is not reliable for recent versions and the ids differ between protocol versions;
+   * learning the id from the server avoids both problems. (`/playsound` does not work for this: it
+   * sends the sound by name.) The bot has to record `sound_effect` packets (`recordPackets`).
+   */
+  async learnSound(player: string, key: string): Promise<number> {
+    const bot = this.bot(player);
+    const before = bot.sounds.length;
+    this.server.command(`e2esound ${player} ${key}`);
+    const arrived = await bot.waitFor(() => bot.sounds.length > before, 3000);
+    const sound = bot.sounds[before];
+    if (!arrived || sound === undefined) {
+      throw new Error(
+        `${player} did not receive ${key}. Does its recordPackets match sound_effect, and is the name right?`,
+      );
+    }
+    return sound.id;
+  }
+
+  /**
    * Sets a permission through LuckPerms (install it with `prepare --plugin luckperms`):
    * `true`/`false` set the node, `unset` removes it. Returns the log lines LuckPerms printed.
    */
@@ -187,6 +209,40 @@ export class E2eEnv {
   ): Promise<string[]> {
     const action = value === "unset" ? `unset ${node}` : `set ${node} ${value}`;
     return this.server.runUntil(`lp user ${name} permission ${action}`, /\[LP\]/, 3000, 150);
+  }
+
+  /**
+   * Polls an asynchronous condition (for example `async () => (await env.count(...)) === 0`) until
+   * it holds or `timeoutMs` passes, and returns whether it held. Prefer it to a fixed sleep for
+   * "must happen" checks; it returns as soon as the condition holds.
+   */
+  async waitUntil(
+    condition: () => boolean | Promise<boolean>,
+    timeoutMs = 5000,
+    pollMs = 200,
+  ): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (await condition()) {
+        return true;
+      }
+      await sleep(pollMs);
+    }
+    return await condition();
+  }
+
+  /** Counts the blocks of `material` (for example `oak_leaves`) in a cuboid of the first world. */
+  async count(
+    material: string,
+    from: readonly [number, number, number],
+    to: readonly [number, number, number],
+  ): Promise<number> {
+    const lines = await this.helper(`e2ecount ${material} ${from.join(" ")} ${to.join(" ")}`);
+    const line = lines.find((l) => l.tag === "COUNT");
+    if (line === undefined) {
+      throw new Error(`e2ecount ${material} answered ${JSON.stringify(lines)}`);
+    }
+    return Number(line.fields["value"]);
   }
 
   async position(name: string): Promise<PlayerPosition | null> {

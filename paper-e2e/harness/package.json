@@ -1,7 +1,24 @@
 {
-  "name": "@okocraft/paper-e2e-harness",
-  "private": true,
+  "name": "@okocraft/paper-e2e",
+  "version": "0.1.0",
+  "description": "Real-server end-to-end tests for Paper plugins: harness, helper plugin and CLI",
+  "license": "Apache-2.0",
+  "bin": {
+    "paper-e2e": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "helpers"
+  ],
   "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "scripts": {
     "check": "pnpm run fmt:check && pnpm run lint && pnpm run typecheck && pnpm run test",
     "fmt": "oxfmt",
@@ -9,8 +26,9 @@
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc",
     "test": "node --test \"src/**/*.test.ts\"",
-    "prepare-env": "node src/cli.ts prepare",
-    "e2e": "node src/cli.ts run"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "build:helpers": "node scripts/build-helpers.ts",
+    "pack": "pnpm run build:helpers && pnpm run build && pnpm pack"
   },
   "dependencies": {
     "mineflayer": "4.39.0"

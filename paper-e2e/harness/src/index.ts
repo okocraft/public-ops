@@ -1,4 +1,11 @@
-export { TestBot, chooseClientVersion, DEFAULT_RECORDED_PACKETS, type BotSpec } from "./bot.ts";
+export {
+  TestBot,
+  chooseClientVersion,
+  DEFAULT_RECORDED_PACKETS,
+  type BotSpec,
+  type ParticleEvent,
+  type SoundEvent,
+} from "./bot.ts";
 export { E2eEnv } from "./env.ts";
 export { parseHelperLine, toPosition } from "./helper-log.ts";
 export { DEFAULT_JVM_ARGS, KNOWN_SERVER_NOISE, PaperServer, serverProperties } from "./paper.ts";
@@ -13,3 +20,4 @@ export {
   pickLuckPermsBukkit,
 } from "./download.ts";
 export { cdsArchivePath, createSlot, removeSlot, slotDir, warmUp } from "./slots.ts";
+export { loadConfig, parseConfig, type ResolvedConfig, type RawConfig } from "./config.ts";

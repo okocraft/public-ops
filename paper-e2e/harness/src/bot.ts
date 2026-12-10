@@ -58,6 +58,28 @@ interface RawClient {
   write: (name: string, params: unknown) => void;
 }
 
+/** A `sound_effect` packet. `id` is the client's registry id: learn the id of a sound with `E2eEnv.learnSound`. */
+export interface SoundEvent {
+  readonly at: number;
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly volume: number;
+  readonly pitch: number;
+}
+
+/** A `world_particles` packet. */
+export interface ParticleEvent {
+  readonly at: number;
+  /** The particle name as the client names it, such as `heart`. */
+  readonly type: string;
+  readonly amount: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
 /** A real Minecraft protocol client that records what the server sends. */
 export class TestBot {
   readonly username: string;
@@ -69,6 +91,57 @@ export class TestBot {
   constructor(options: TestBotOptions) {
     this.username = options.username;
     this.#options = options;
+  }
+
+  /**
+   * The sounds the bot received (needs `recordPackets` to match `sound_effect`). Coordinates are in
+   * blocks; the protocol sends them multiplied by 8.
+   */
+  get sounds(): SoundEvent[] {
+    return this.packets
+      .filter((packet) => packet.name === "sound_effect")
+      .map((packet) => {
+        const data = packet.data as {
+          sound: { soundId: number };
+          x: number;
+          y: number;
+          z: number;
+          volume: number;
+          pitch: number;
+        };
+        return {
+          at: packet.at,
+          id: data.sound.soundId,
+          x: data.x / 8,
+          y: data.y / 8,
+          z: data.z / 8,
+          volume: data.volume,
+          pitch: data.pitch,
+        };
+      });
+  }
+
+  /** The particles the bot received (needs `recordPackets` to match `world_particles`). */
+  get particles(): ParticleEvent[] {
+    return this.packets
+      .filter((packet) => packet.name === "world_particles")
+      .map((packet) => {
+        const data = packet.data as {
+          particle: { type: string };
+          amount: number;
+          x: number;
+          y: number;
+          z: number;
+        };
+        return {
+          at: packet.at,
+          type: data.particle.type,
+          amount: data.amount,
+          x: data.x,
+          y: data.y,
+          z: data.z,
+        };
+      });
   }
 
   /** The underlying mineflayer bot, for interactions the wrapper does not cover. */
@@ -154,6 +227,29 @@ export class TestBot {
   get #client(): RawClient {
     // oxlint-disable-next-line no-underscore-dangle -- mineflayer only exposes the raw protocol client as `_client`
     return this.raw._client as unknown as RawClient;
+  }
+
+  /**
+   * Breaks the block at the given position as this player (a real `PlayerActionPacket`, so plugins
+   * see a `BlockBreakEvent`; console `setblock` does not). The bot needs to be within reach and in
+   * creative mode for the break to be instant (`gamemode creative <name>`); movement is disabled,
+   * so teleport the bot next to the block first.
+   */
+  async dig(x: number, y: number, z: number, timeoutMs = 5000): Promise<void> {
+    // The position type comes from the bot's own position, so the package needs no `vec3` dependency.
+    const here = this.raw.entity.position;
+    const block = this.raw.blockAt(here.offset(x - here.x, y - here.y, z - here.z));
+    if (block === null) {
+      throw new Error(`${this.username} does not see the block at ${x} ${y} ${z}.`);
+    }
+    await Promise.race([
+      this.raw.dig(block, true),
+      sleep(timeoutMs).then(() => {
+        throw new Error(
+          `${this.username} did not finish breaking ${block.name} at ${x} ${y} ${z}.`,
+        );
+      }),
+    ]);
   }
 
   /** Polls until `predicate` holds or `timeoutMs` passes. Returns whether it held. */

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 interface FillBuild {
@@ -36,11 +36,27 @@ export interface DownloadedPaper {
   readonly file: string;
 }
 
-/** Downloads the latest Paper build of a Minecraft version (PaperMC Fill API) and verifies its SHA-256. */
-export async function downloadPaper(version: string, dir: string): Promise<DownloadedPaper> {
-  const build = await getJson<FillBuild>(
-    `https://fill.papermc.io/v3/projects/paper/versions/${version}/builds/latest`,
+/** The build id of a Paper build: the given one, or the latest of the version. */
+export async function paperBuildId(version: string, build: number | null = null): Promise<number> {
+  return (await getPaperBuild(version, build)).id;
+}
+
+async function getPaperBuild(version: string, build: number | null): Promise<FillBuild> {
+  return await getJson<FillBuild>(
+    `https://fill.papermc.io/v3/projects/paper/versions/${version}/builds/${build ?? "latest"}`,
   );
+}
+
+/**
+ * Downloads a Paper build of a Minecraft version (PaperMC Fill API), the latest one unless `build`
+ * is given, and verifies its SHA-256.
+ */
+export async function downloadPaper(
+  version: string,
+  dir: string,
+  buildNumber: number | null = null,
+): Promise<DownloadedPaper> {
+  const build = await getPaperBuild(version, buildNumber);
   const server = build.downloads["server:default"];
   if (server === undefined) {
     throw new Error(`No server download for Paper ${version}`);
@@ -97,5 +113,29 @@ export async function downloadLuckPerms(dir: string): Promise<string> {
   mkdirSync(join(dir, "plugins"), { recursive: true });
   const file = join(dir, "plugins", fileName);
   writeFileSync(file, await download(url));
+  return file;
+}
+
+/** Downloads `url` into `<dir>/<name>` (unless it is already there) and verifies its SHA-256. */
+export async function downloadVerified(
+  url: string,
+  sha256: string,
+  dir: string,
+  name: string,
+): Promise<string> {
+  const file = join(dir, name);
+  if (
+    existsSync(file) &&
+    createHash("sha256").update(readFileSync(file)).digest("hex") === sha256
+  ) {
+    return file;
+  }
+  const bytes = await download(url);
+  const actual = createHash("sha256").update(bytes).digest("hex");
+  if (actual !== sha256) {
+    throw new Error(`SHA-256 mismatch for ${url}: expected ${sha256}, got ${actual}`);
+  }
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, bytes);
   return file;
 }
