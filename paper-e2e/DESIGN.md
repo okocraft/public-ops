@@ -1,6 +1,6 @@
 # Paper E2E: one entry point for agents and releases (design draft)
 
-Status: draft for discussion, not implemented. The harness and the helper plugin already work; what is missing is how a plugin repository **uses** them without copying anything.
+Status: implemented as a first version (0.x) in the pull request that stacks on this one, and tried on four plugins (Hugs, FastLeafDecay for Paper; VelocityCommandAliases, ServerConnector for Velocity). Delivery option B (a tarball attached to a GitHub Release) is what the implementation uses. This document keeps the reasoning; [README.md](README.md) is the reference for how to use it.
 
 ## Decisions already made
 
@@ -115,3 +115,17 @@ A later, cheap addition if wanted: also trigger the workflow from a Renovate pul
 2. Pilot in two repositories that already have a `TESTING.md` (Hugs, FastLeafDecay): `init`, write 2-3 scenarios, run them as an agent, fix what the experience shows.
 3. Update the skill and guideline (stage 1 becomes `npx paper-e2e run`; "do not copy the harness" stays).
 4. Add the reusable workflow and the release runbook step; roll out to other repositories as their `TESTING.md` is written.
+
+## What building it changed
+
+- **Velocity** is supported the same way: `platform: "velocity"` starts a Velocity proxy (under a second) with plain Paper backends for the players to stay on (a Velocity plugin cannot be exercised without players on a server), and bots connect to the proxy. Plugins that need their Paper half (Paper plus Velocity together) are out of scope for now. The proxy scenarios have their own `defineProxyScenario` and `ProxyEnv`.
+- **A control run** (`--control`: the plugin under test is not installed) became a first-class feature. It was the cheapest way to show that a check can fail, which matters for negative checks ("nothing happens"). Mutating the plugin (for example removing a cooldown) was the second way, and also worked.
+- **Observation helpers** came from the pilots: sounds (with ids learned from the server, because the client registry is not reliable for new versions), particles, block counts, breaking blocks as a player, cancelling an event from another "plugin", `waitUntil`/`waitForCommand` instead of sleeps.
+- The package ships compiled JavaScript (Node does not strip types inside `node_modules`); scenarios stay TypeScript in the repository.
+- Versions are not duplicated: the Paper and Velocity versions come from the repository's version catalog, so Renovate bumps one place.
+
+## Still open
+
+- The Renovate preset for the tarball URL (in `okocraft/renovate-config`) and the reusable CI workflow (in `okocraft/workflows`), both proposed in their own pull requests.
+- Folia, and Paper plus Velocity together.
+- Whether `paper-e2e run` should rerun a failed scenario once and report both runs (the guideline forbids "retry until green", so it would have to be explicit).
