@@ -9,9 +9,16 @@ import { appendFileSync, copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { selectAssets } from "./assets.ts";
-import { type Command, detectBuildTool } from "./build-tool.ts";
 import { resolveTag } from "./tag.ts";
-import { assertReleaseVersion } from "./version.ts";
+import { assertReleaseVersion, parseGradleVersion } from "./version.ts";
+
+interface Command {
+  readonly file: string;
+  readonly args: readonly string[];
+}
+
+const gradlew = (...args: string[]): Command => ({ file: "sh", args: ["./gradlew", ...args] });
+const OUTPUT_DIR = join("build", "libs");
 
 function run(command: Command): string {
   return execFileSync(command.file, command.args, {
@@ -43,25 +50,22 @@ if (version === undefined || outDir === undefined) {
 }
 assertReleaseVersion(version);
 
-const tool = detectBuildTool(".");
-console.log(`Build tool: ${tool.name}`);
-
-const projectVersion = tool.parseVersion(run(tool.version));
+const projectVersion = parseGradleVersion(
+  run(gradlew("properties", "--quiet", "--console=plain", "--no-configuration-cache")),
+);
 if (projectVersion !== version) {
   throw new Error(`Project version is ${projectVersion}, but ${version} was requested`);
 }
 
-const primaryJar = tool.finalName === undefined ? undefined : `${run(tool.finalName).trim()}.jar`;
-
 const tag = resolveTag(version, listRemoteTags(), tagOverride === "" ? undefined : tagOverride);
 console.log(`Tag: ${tag}`);
 
-execFileSync(tool.build.file, tool.build.args, { stdio: "inherit" });
+execFileSync("sh", ["./gradlew", "build", "--console=plain"], { stdio: "inherit" });
 
-const assets = selectAssets(readdirSync(tool.outputDir), primaryJar);
+const assets = selectAssets(readdirSync(OUTPUT_DIR));
 mkdirSync(outDir, { recursive: true });
 for (const asset of assets) {
-  copyFileSync(join(tool.outputDir, asset), join(outDir, asset));
+  copyFileSync(join(OUTPUT_DIR, asset), join(outDir, asset));
   console.log(`Asset: ${asset}`);
 }
 
