@@ -126,6 +126,8 @@ Things learned the hard way (they cost an hour each):
 - On Velocity, LuckPerms' command is `lpv`.
 - Paper's nether has no negative heights: build above a platform (`y = 64`).
 - Vanilla keeps changing the world (random ticks: leaf decay, growth), and fires the same events as a plugin would. Run the control run (`--control`) for every new scenario: the first version of the FastLeafDecay "an event cancelled by another plugin keeps the leaves" scenario passed without the plugin, because vanilla decay fires the same event. Turning `random_tick_speed` off (per dimension: `env.inWorld(world, "gamerule random_tick_speed 0")`) leaves only the plugin as the cause.
+- The plugin jar of a repository built with gradle-plugins v2 is the shadow jar, which `./gradlew build` produces (the plain `jar` task is disabled): after `./gradlew jar`, the old jar in `build/libs` is tested without any error. The report lists the SHA-256 of every installed jar; compare it when a result is surprising.
+- A proxy's own fallback hides a plugin's fallback: Velocity sends a kicked player to the first server of its `try` list by itself, so a "kicked players land on the fallback server" check passes without the plugin unless the fallback is a third server (`backends: ["hub", "game", "safe"]`). The control run (`--control`) showed it.
 - Tab completion is not covered: the bot's `tab_complete` request got no answer from the proxy (or from the backend) in the pilots, so a completion check has to stay manual (`UNVERIFIED`) until that is understood.
 
 ## Speed
