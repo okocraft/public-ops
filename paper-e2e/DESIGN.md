@@ -57,18 +57,19 @@ npx paper-e2e run --only OP-001
 
 All three give `npx paper-e2e ...` and a pinned version per repository. The helper plugin jar travels inside the package (built and tested with the same version of the harness), so there is no separate download and no version skew between the harness and the helper.
 
-### Option A: public npm registry (`@okocraft/paper-e2e`) — recommended
+### Option A: public npm registry (`@okocraft/paper-e2e`)
 
 - Released from `okocraft/public-ops` by a GitHub Actions workflow with npm trusted publishing (provenance, no long-lived token). The workflow builds the helper jar and packs it into the tarball.
-- Repositories pin it in `e2e/package.json`; Renovate bumps it like any dependency (the `pnpm`/`npm` managers already exist in the shared presets).
-- Pros: the standard path; semver; `npx` just works for agents and CI; integrity comes from the lockfile.
-- Cons: needs an npm organization and the one-time trusted publisher setup; one more public artifact to maintain; the name is public (the repository already is).
+- Repositories pin it in `e2e/package.json`; Renovate bumps it like any dependency.
+- Pros: the standard path; semver; `npx` just works.
+- Cons: needs an npm organization and the one-time trusted publisher setup; one more public registry artifact to maintain.
 
-### Option B: tarball attached to a GitHub Release (no registry)
+### Option B: tarball attached to a GitHub Release (no registry) — recommended
 
-- The same `npm pack` output is attached to a `paper-e2e-vX.Y.Z` release; repositories depend on the release URL in `e2e/package.json`, and the lockfile records the integrity.
-- Pros: no npm account; nothing new to trust besides GitHub.
-- Cons: Renovate needs a custom regex manager for the release URL; URL dependencies are less familiar to agents; a registry-less install is slower to bootstrap.
+- The same `npm pack` output is attached to a `paper-e2e-vX.Y.Z` release of `okocraft/public-ops`; repositories depend on the release URL in `e2e/package.json`, and the lockfile records the integrity.
+- Renovate: one custom manager (a regex manager on the `github-releases` datasource) in the shared `okocraft/renovate-config` (a new `paper-e2e/renovate.json5` preset). It is written once and each repository only adds one `extends` line, so it is not a per-repository cost.
+- Pros: no npm account or organization; nothing new to trust besides GitHub; public release assets need no authentication.
+- Cons: URL dependencies are a little less familiar than a registry name; the first release needs the pack-and-attach step in a workflow.
 
 ### Option C: its own repository used as a git dependency
 
@@ -76,7 +77,7 @@ All three give `npx paper-e2e ...` and a pinned version per repository. The help
 - Pros: Renovate understands git tags natively; clear ownership and issue tracker.
 - Cons: a new repository, and the helper jar is fetched at run time (one more network step, and a second place where versions meet).
 
-Recommendation: **A**. It is the least surprising for agents and the least custom plumbing for Renovate. If creating an npm organization is not wanted, **B** costs the least to start and can move to A later without changing the repository layout.
+Recommendation: **B**. Once the Renovate manager lives in the shared config, its main drawback is gone, and it needs no account. It keeps the repository layout of A, so moving to the npm registry later changes only the dependency line.
 
 ## Decision 2: where scenario authoring support lives
 
