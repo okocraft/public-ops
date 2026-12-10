@@ -2,7 +2,7 @@
 
 Releaser turns "release okocraft/Hugs at 1.5" into a GitHub Release with the
 built binaries attached. Target repositories need **no Releaser configuration
-file**: the existing Gradle or Maven build is the source of truth.
+file**: the existing Gradle build is the source of truth.
 
 ## Releasing
 
@@ -26,5 +26,4 @@ pnpm install
 pnpm run check   # oxfmt --check, oxlint, tsc, node --test
 ```
 
-Out of scope: Maven repository publishing, Javadocs and multi-module Maven
-projects.
+Out of scope: Maven repository publishing and Javadocs.

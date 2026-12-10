@@ -18,7 +18,7 @@ public repositories, by approving the `release` environment.
 
 ## How Releaser works
 
-Releaser builds the repository with its existing Gradle or Maven setup and
+Releaser builds the repository with its existing Gradle setup and
 publishes a GitHub Release. Target repositories need no Releaser config file.
 
 |                | Public repository                                         | Private repository                                                                   |
@@ -51,15 +51,11 @@ For a private repository you start its caller workflow, which forwards
 
 The build job fails instead of guessing when these do not hold:
 
-- **Build tool:** Gradle wrapper (`gradlew`) or `pom.xml`, not both.
-- **Version:** Gradle `./gradlew properties` / Maven `help:evaluate`
-  `project.version` must equal `version`.
-- **Binaries:**
-  - Gradle: `build/libs/*.jar` of the root project (where the `bundler`
-    plugin's `copyToRootBuildDirectory` collects distributables).
-  - Maven: `target/*.jar` without `original-*` and the `sources`, `javadoc`
-    and `tests` classifiers. Exactly one JAR must remain; the plain
-    `<finalName>.jar` is dropped when a shaded JAR has another name.
+- **Build tool:** the Gradle wrapper (`gradlew`).
+- **Version:** `./gradlew properties` `version` must equal `version`.
+- **Binaries:** `build/libs/*.jar` of the root project without the `sources`,
+  `javadoc` and `tests` classifiers (the plugin jars of `paper-plugin` and
+  `velocity-plugin` modules are copied there).
 - **Tag:** follows existing tags (`v1.2.3` or `1.2.3`); `v<version>` when
   there are none. An existing tag is an error. If existing tags mix both
   styles, the build job fails: pass `tag` explicitly in the same style as the
@@ -96,8 +92,7 @@ Tasks:
    then `git fetch --tags`.
 2. Record the default branch, visibility
    (`gh repo view okocraft/<name> --json defaultBranchRef,visibility`),
-   build tool (`gradlew` or `pom.xml`) and the file holding the version
-   (`gradle.properties` or `pom.xml`).
+   and the file holding the version (`gradle.properties`).
 3. Find the previous release: `gh release list -R okocraft/<name> --limit 1`
    and its tag commit. If there is none, this is the first release.
 4. Record the current version in the source and the commit SHA to release
@@ -241,8 +236,7 @@ Tasks:
    PR: show the human the same content as the PR body below and wait for
    explicit approval instead.
 2. On a new branch from the commit to release, change only the version line
-   (`version=` in `gradle.properties`, or the project `<version>` in
-   `pom.xml`). Commit as `chore: release <version>`.
+   (`version=` in `gradle.properties`). Commit as `chore: release <version>`.
 3. Open a PR titled `chore: release <version>` with this body:
 
    ````markdown
