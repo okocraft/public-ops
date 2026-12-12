@@ -49,6 +49,8 @@ const HARNESS_ASYNC = new Set([
   "players",
   "count",
   "permission",
+  "grant",
+  "revoke",
   "execute",
   "waitForServer",
   "join",
