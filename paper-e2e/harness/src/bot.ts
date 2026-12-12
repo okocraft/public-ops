@@ -15,6 +15,50 @@ export interface ReceivedPacket {
   readonly data: unknown;
 }
 
+/** The login was refused (the proxy or the server kicked the bot before it spawned). */
+export class JoinRefused extends Error {
+  /** The kick reason as plain text (the text of the chat component; a translatable one gives its key). */
+  readonly reason: string;
+  /** The kick reason as the server sent it (a JSON chat component). */
+  readonly raw: string;
+
+  constructor(username: string, reason: unknown) {
+    const raw = typeof reason === "string" ? reason : JSON.stringify(reason);
+    const text = plainText(raw);
+    super(`${username} was refused: ${text}`);
+    this.reason = text;
+    this.raw = raw;
+  }
+}
+
+/** The visible text of a JSON chat component, or the input when it is not JSON. */
+export function plainText(json: string): string {
+  const flatten = (node: unknown): string => {
+    if (typeof node === "string") {
+      return node;
+    }
+    if (Array.isArray(node)) {
+      return node.map(flatten).join("");
+    }
+    if (typeof node === "object" && node !== null) {
+      const component = node as { text?: unknown; translate?: unknown; extra?: unknown };
+      const own =
+        typeof component.text === "string"
+          ? component.text
+          : typeof component.translate === "string"
+            ? component.translate
+            : "";
+      return own + (component.extra === undefined ? "" : flatten(component.extra));
+    }
+    return "";
+  };
+  try {
+    return flatten(JSON.parse(json));
+  } catch {
+    return json;
+  }
+}
+
 export interface TestBotOptions {
   readonly username: string;
   /** Client protocol version. See {@link chooseClientVersion}. */
@@ -58,6 +102,45 @@ interface RawClient {
   write: (name: string, params: unknown) => void;
 }
 
+/** A `sound_effect` packet. `id` is the client's registry id: learn the id of a sound with `E2eEnv.learnSound`. */
+export interface SoundEvent {
+  readonly at: number;
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly volume: number;
+  readonly pitch: number;
+}
+
+/** A `world_particles` packet. */
+export interface ParticleEvent {
+  readonly at: number;
+  /** The particle name as the client names it, such as `heart`. */
+  readonly type: string;
+  readonly amount: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/** What a bot received; see {@link TestBot.received}. It serializes as plain data for evidence. */
+export interface ReceivedSummary {
+  readonly messages: string[];
+  particles(type: string): number;
+  sounds(id: number): number;
+  packets(name: string): number;
+  toJSON(): unknown;
+}
+
+function countBy(values: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const value of values) {
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return counts;
+}
+
 /** A real Minecraft protocol client that records what the server sends. */
 export class TestBot {
   readonly username: string;
@@ -69,6 +152,92 @@ export class TestBot {
   constructor(options: TestBotOptions) {
     this.username = options.username;
     this.#options = options;
+  }
+
+  /**
+   * The sounds the bot received (needs `recordPackets` to match `sound_effect`). Coordinates are in
+   * blocks; the protocol sends them multiplied by 8.
+   */
+  get sounds(): SoundEvent[] {
+    return this.packets
+      .filter((packet) => packet.name === "sound_effect")
+      .map((packet) => {
+        const data = packet.data as {
+          sound: { soundId: number };
+          x: number;
+          y: number;
+          z: number;
+          volume: number;
+          pitch: number;
+        };
+        return {
+          at: packet.at,
+          id: data.sound.soundId,
+          x: data.x / 8,
+          y: data.y / 8,
+          z: data.z / 8,
+          volume: data.volume,
+          pitch: data.pitch,
+        };
+      });
+  }
+
+  /** The particles the bot received (needs `recordPackets` to match `world_particles`). */
+  get particles(): ParticleEvent[] {
+    return this.packets
+      .filter((packet) => packet.name === "world_particles")
+      .map((packet) => {
+        const data = packet.data as {
+          particle: { type: string };
+          amount: number;
+          x: number;
+          y: number;
+          z: number;
+        };
+        return {
+          at: packet.at,
+          type: data.particle.type,
+          amount: data.amount,
+          x: data.x,
+          y: data.y,
+          z: data.z,
+        };
+      });
+  }
+
+  /**
+   * What the bot received since the last `clear`, ready for evidence: the plain texts of the chat,
+   * and counters for the recorded packets (the bot must record the matching packets).
+   */
+  received(): ReceivedSummary {
+    const particles = this.particles;
+    const sounds = this.sounds;
+    const packets = this.packets;
+    return {
+      messages: this.messages.map((message) => message.text),
+      particles: (type) => particles.filter((particle) => particle.type === type).length,
+      sounds: (id) => sounds.filter((sound) => sound.id === id).length,
+      packets: (name) => packets.filter((packet) => packet.name === name).length,
+      toJSON: () => ({
+        messages: this.messages.map((message) => message.text),
+        particles: Object.fromEntries(countBy(particles.map((particle) => particle.type))),
+        sounds: Object.fromEntries(countBy(sounds.map((sound) => String(sound.id)))),
+      }),
+    };
+  }
+
+  /** How many things the bot has received since `clear`: changes whenever anything arrives. */
+  get activity(): number {
+    return this.messages.length + this.packets.length;
+  }
+
+  /** The entity id of another player as this bot sees them (the target of `useEntity`). */
+  entityIdOf(name: string): number {
+    const id = this.raw.players[name]?.entity?.id;
+    if (id === undefined) {
+      throw new Error(`${this.username} cannot see ${name}. Are they close enough?`);
+    }
+    return id;
   }
 
   /** The underlying mineflayer bot, for interactions the wrapper does not cover. */
@@ -128,6 +297,11 @@ export class TestBot {
         clearTimeout(timer);
         resolve();
       });
+      // A server that refuses the login says why; do not wait for the timeout.
+      bot.once("kicked", (reason) => {
+        clearTimeout(timer);
+        reject(new JoinRefused(this.username, reason));
+      });
     });
     if (this.#options.locale !== undefined) {
       // `locale` is accepted at runtime but missing from mineflayer's `GameSettings` type
@@ -154,6 +328,36 @@ export class TestBot {
   get #client(): RawClient {
     // oxlint-disable-next-line no-underscore-dangle -- mineflayer only exposes the raw protocol client as `_client`
     return this.raw._client as unknown as RawClient;
+  }
+
+  /**
+   * Breaks the block at the given position as this player (a real `PlayerActionPacket`, so plugins
+   * see a `BlockBreakEvent`; console `setblock` does not). The bot needs to be within reach and in
+   * creative mode for the break to be instant (`gamemode creative <name>`); movement is disabled,
+   * so teleport the bot next to the block first.
+   */
+  async dig(x: number, y: number, z: number, timeoutMs = 5000): Promise<void> {
+    // The position type comes from the bot's own position, so the package needs no `vec3` dependency.
+    const here = this.raw.entity.position;
+    const block = this.raw.blockAt(here.offset(x - here.x, y - here.y, z - here.z));
+    if (block === null) {
+      throw new Error(`${this.username} does not see the block at ${x} ${y} ${z}.`);
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        // Stop digging, or the bot would still be mid-dig when the scenario goes on.
+        this.raw.stopDigging();
+        reject(
+          new Error(`${this.username} did not finish breaking ${block.name} at ${x} ${y} ${z}.`),
+        );
+      }, timeoutMs);
+    });
+    try {
+      await Promise.race([this.raw.dig(block, true), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Polls until `predicate` holds or `timeoutMs` passes. Returns whether it held. */

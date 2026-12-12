@@ -1,7 +1,7 @@
 package net.okocraft.e2ehelper;
 
-import java.util.Locale;
-import java.util.UUID;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -22,6 +22,9 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Test-only console commands for end-to-end tests. Every result is logged as a single line
@@ -51,6 +54,9 @@ public final class E2eHelperPlugin extends JavaPlugin {
                 case "e2eexists" -> exists(args[0]);
                 case "e2eequip" -> equip(args);
                 case "e2elisten" -> listen(args[0]);
+                case "e2esound" -> sound(args[0], args[1]);
+                case "e2ecount" -> count(args);
+                case "e2ecancel" -> cancel(args[0]);
                 default -> {
                     return false;
                 }
@@ -90,6 +96,50 @@ public final class E2eHelperPlugin extends JavaPlugin {
             living.setAI(false);
         }
         out("SPAWNED", "type=" + a[0] + " id=" + entity.getEntityId() + " uuid=" + entity.getUniqueId());
+    }
+
+    /** Plays a sound through the Adventure API, as plugins do, so that the client receives its registry id. */
+    private void sound(String player, String key) {
+        Player p = getServer().getPlayerExact(player);
+        if (p == null) {
+            out("ERROR", "command=e2esound message=no_such_player");
+            return;
+        }
+        p.playSound(Sound.sound(Key.key(key), Sound.Source.MASTER, 1f, 1f));
+        out("SOUND", "player=" + player + " key=" + key);
+    }
+
+    /** The largest cuboid {@code e2ecount} scans: the scan runs on the server thread. */
+    private static final long MAX_COUNT_VOLUME = 1_000_000L;
+
+    /** Counts the blocks of one material in a cuboid: {@code e2ecount <material> <x1> <y1> <z1> <x2> <y2> <z2> [world]}. */
+    private void count(String[] a) {
+        Material material = Material.valueOf(a[0].toUpperCase(Locale.ROOT));
+        World world = a.length > 7 ? getServer().getWorld(a[7]) : getServer().getWorlds().getFirst();
+        if (world == null) {
+            out("ERROR", "command=e2ecount message=no_such_world");
+            return;
+        }
+        int[] c = new int[6];
+        for (int i = 0; i < 6; i++) {
+            c[i] = Integer.parseInt(a[i + 1]);
+        }
+        long volume = (Math.abs((long) c[0] - c[3]) + 1) * (Math.abs((long) c[1] - c[4]) + 1) * (Math.abs((long) c[2] - c[5]) + 1);
+        if (volume > MAX_COUNT_VOLUME) {
+            out("ERROR", "command=e2ecount message=too_large volume=" + volume + " max=" + MAX_COUNT_VOLUME);
+            return;
+        }
+        int total = 0;
+        for (int x = Math.min(c[0], c[3]); x <= Math.max(c[0], c[3]); x++) {
+            for (int y = Math.min(c[1], c[4]); y <= Math.max(c[1], c[4]); y++) {
+                for (int z = Math.min(c[2], c[5]); z <= Math.max(c[2], c[5]); z++) {
+                    if (world.getBlockAt(x, y, z).getType() == material) {
+                        total++;
+                    }
+                }
+            }
+        }
+        out("COUNT", "material=" + material.name().toLowerCase(Locale.ROOT) + " value=" + total);
     }
 
     private void health(String uuid) {
@@ -136,6 +186,23 @@ public final class E2eHelperPlugin extends JavaPlugin {
                     out("EVENT", fields.toString());
                 }, this, false);
         out("LISTENING", "event=" + found.getSimpleName());
+    }
+
+    /** Registers a LOWEST listener that cancels every call of the named event class and logs it as {@code E2E CANCELLED}. */
+    @SuppressWarnings("unchecked")
+    private void cancel(String className) throws ClassNotFoundException {
+        Class<?> found = findClass(className);
+        if (!Event.class.isAssignableFrom(found) || !Cancellable.class.isAssignableFrom(found)) {
+            throw new IllegalArgumentException("not_a_cancellable_event");
+        }
+        getServer().getPluginManager().registerEvent((Class<? extends Event>) found, listener, EventPriority.LOWEST,
+                (ignored, event) -> {
+                    if (found.isInstance(event) && event instanceof Cancellable cancellable) {
+                        cancellable.setCancelled(true);
+                        out("CANCELLED", "name=" + event.getClass().getSimpleName());
+                    }
+                }, this, false);
+        out("CANCELLING", "event=" + found.getSimpleName());
     }
 
     private Class<?> findClass(String name) throws ClassNotFoundException {

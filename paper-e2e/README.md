@@ -1,77 +1,207 @@
 # Paper E2E
 
-Reusable pieces for end-to-end tests of Paper plugins that use a **real Paper server** and **real
-Minecraft protocol clients** (mineflayer bots, no Minecraft account needed).
+End-to-end tests of Paper and Velocity plugins on a **real server** with **real Minecraft protocol clients** (mineflayer bots, no Minecraft account needed). A repository keeps its scenarios in `e2e/`; this package runs them.
 
 | Directory | Purpose |
 | --- | --- |
-| [`harness/`](harness) | TypeScript harness: server lifecycle, bots, scenario runner, evidence-based reporting |
-| [`helper-plugin/`](helper-plugin) | Test-only Paper plugin that exposes console commands (`e2epos`, `e2espawn`, `e2eequip`, `e2elisten`, ...) and logs structured `E2E <TAG> key=value` lines |
+| [`harness/`](harness) | The package `@okocraft/paper-e2e`: the `paper-e2e` CLI (`init`, `run`), server lifecycle, bots, scenario API, evidence-based report |
+| [`helper-plugin/`](helper-plugin) | Test-only Paper plugin: console commands (`e2epos`, `e2espawn`, `e2esound`, `e2ecount`, `e2ecancel`, ...) that print structured `E2E <TAG> key=value` lines |
+| [`velocity-helper-plugin/`](velocity-helper-plugin) | Test-only Velocity plugin: `e2eplayers`, `e2eservers`, `e2ecommand`, `e2eexec`, `e2elisten` |
 
-How to plan and run tests with them (stages, evidence rules, reporting) is described in the
-[OKOCRAFT docs](https://github.com/okocraft/docs): the *Minecraft / Paper End-to-End Testing* skill and
-guideline.
+How to decide what to test, and the evidence and reporting rules, are in the [OKOCRAFT docs](https://github.com/okocraft/docs): the *Minecraft / Paper End-to-End Testing* guideline and skills. The design notes are in [DESIGN.md](DESIGN.md).
 
 ## Safety
 
-The test server runs with `online-mode=false`. The harness refuses to start it unless `server-ip` is a
-loopback address. Never expose such a server, and never install the helper plugin on a production server.
+Test servers run with `online-mode=false`. The harness refuses to start a Paper server unless `server-ip` is a loopback address, and the proxy is bound to `127.0.0.1`. Never expose such a server, and never install the helper plugins on a production server.
 
-## Quick start
+## Use it in a plugin repository
 
-Requirements: Node.js 24+, pnpm, a Java runtime that matches the Minecraft version, and Gradle (via the
-wrapper) to build the helper plugin.
+Requirements: Node.js 24+, a Java runtime that the Minecraft version needs (the harness uses `$JAVA_HOME` or `--java`), and the plugin built by its own Gradle build. A repository installs nothing: no `package.json`, no lockfile, no `tsconfig.json`.
 
 ```sh
-cd paper-e2e/helper-plugin && ./gradlew build        # build/libs/E2EHelper-*.jar
-
-cd ../harness
-pnpm install
-pnpm run check                                         # oxfmt, oxlint, tsc, node --test
-
-# Download Paper (and ViaVersion/ViaBackwards when mineflayer lacks the version) into .e2e/server
-NODE_USE_ENV_PROXY=1 node src/cli.ts prepare --dir .e2e/server --minecraft 26.3
-cp ../helper-plugin/build/libs/E2EHelper-*.jar .e2e/server/plugins/
-# copy the plugin under test (and its dependencies) into .e2e/server/plugins as well
-
-# Optional: a real permission plugin (LuckPerms) for permission checks
-NODE_USE_ENV_PROXY=1 node src/cli.ts prepare --dir .e2e/server --minecraft 26.3 --plugin luckperms
-
-node src/cli.ts run --dir .e2e/server --minecraft 26.3 --java /path/to/java examples/death-broadcast.scenario.ts
+cd <repository>
+CLI="npx --package https://github.com/okocraft/public-ops/releases/download/paper-e2e-v<version>/okocraft-paper-e2e-<version>.tgz paper-e2e"
+$CLI init                    # once: creates e2e/ (never overwrites)
+./gradlew build
+$CLI run                     # prepares the servers, runs the scenarios, writes the report
+$CLI typecheck               # optional: type-check the scenarios
 ```
 
-Scenarios change permissions with `env.permission(player, node, "true" | "false" | "unset")`, which runs
-`lp user <player> permission ...` (requires `--plugin luckperms`).
+`init` takes `--platform velocity --backend-minecraft <paper version>` for a proxy plugin. The release URL is in the [releases](https://github.com/okocraft/public-ops/releases) (`paper-e2e-v*`). The version the scenarios were written for is `paperE2e` in `e2e/e2e.config.json`: the shared workflow builds the URL from it, Renovate updates it, and `run` warns when the running version differs.
 
-`run` writes `report.md`, `results.json` and one console log per scenario (`logs/<scenario id>.log`) to
-`.e2e/report` and exits non-zero when a check fails.
-`NODE_USE_ENV_PROXY=1` is only needed behind an HTTP proxy (it makes Node's `fetch` honour `HTTPS_PROXY`).
+What makes a repository need nothing else:
 
-## Scenario options
+- Scenario files `import "@okocraft/paper-e2e"`, and the CLI resolves that name to the copy that is running (a Node module hook); `typecheck` generates its tsconfig in `.e2e/` from the packaged `tsconfig.base.json` and uses the TypeScript that ships with the package.
+- The package ships `npm-shrinkwrap.json`, so its dependency tree is the same on every `npx` call.
+- `.e2e/` (the server, the cache and the report) ignores itself in Git.
 
-- **Clean state**: every scenario starts with fresh worlds. Plugin data and server files are kept unless
-  listed with `--reset <path>` (relative to the server directory, repeatable), e.g.
-  `--reset plugins/MyPlugin --reset ops.json --reset usercache.json --reset plugins/LuckPerms`.
-- **Bots**: `bots` in a scenario (and `env.join`) accept names or `{ username, recordPackets, locale }`.
-  `recordPackets` is a regular expression on packet names (the default keeps only death and merchant
-  packets, so add e.g. `world_particles|sound_effect` to observe effects); `locale` is the client locale.
-- **Sneaking**: `bot.useEntity(entityId, { sneaking: true })` sends the interact packet with an explicit
-  sneaking flag. mineflayer's `activateEntity` always sends `sneaking: false`.
-- **Packets for every bot**: `run --record-packets 'world_particles|sound_effect'` (or `E2eEnvOptions.recordPackets`) sets the default; a bot with its own `recordPackets` keeps it.
-- **Per-scenario files**: `files: { "plugins/MyPlugin/config.yml": "..." }` in a scenario is written after the reset and before the server starts (configuration that differs per scenario).
-- **Worlds and blocks**: `env.teleport(name, x, y, z, { world })`, `env.inWorld(world, command)`, `env.setBlock(...)` and `env.fill(...)` wrap `execute in`, `setblock` and `fill` and return the server's answer. These console commands do **not** fire player events such as `BlockBreakEvent`; trigger those with a bot.
-- **World generation**: the test server uses a fixed seed and `generate-structures=false`, so a flat world has no random structures.
-- **Report columns**: `recorder.check(id, title, ok, evidence, covers, { executed, expected })` fills the
-  report's Executed and Expected columns (`-` when omitted).
-- **Known log noise**: `server.errors()` returns `ERROR`/`FATAL` lines without `KNOWN_SERVER_NOISE`
-  (for example `No key layers in MapLike[{}]`, which a healthy server prints on every start).
+`run` does everything: resolves the versions, downloads and caches Paper (SHA-256 verified; the build the project compiles against), installs the helper plugin, ViaVersion/ViaBackwards when the bot library cannot speak the version, the dependencies and your jars, runs each scenario on a fresh server and writes the report. It exits with 1 when a check fails or is `UNVERIFIED` (nobody saw it: decide it, do not skip it).
+
+### `e2e/e2e.config.json`
+
+Paper plugin:
+
+```json
+{
+  "paperE2e": "0.3.0",
+  "minecraft": { "fromCatalog": "../gradle/libs.versions.toml#paper" },
+  "dependencies": ["luckperms"]
+}
+```
+
+Only the version source is required. The jars default to `../build/libs/*.jar`, and the data that is reset before every scenario defaults to the data folder of each jar (and of LuckPerms) plus, on Paper, `ops.json` and `usercache.json`.
+
+Velocity plugin:
+
+```json
+{
+  "paperE2e": "0.3.0",
+  "platform": "velocity",
+  "velocity": { "fromCatalog": "../gradle/libs.versions.toml#velocity" },
+  "backend": { "minecraft": "26.3" },
+  "dependencies": ["luckperms"]
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `paperE2e` | the `@okocraft/paper-e2e` version the scenarios were written for (`1.2.3`) |
+| `platform` | `paper` (default) or `velocity` |
+| `minecraft` | paper: a version (`"26.3"`) or `{ "fromCatalog": "<path>#<key>" }` (`26.3.build.273-stable` gives Minecraft 26.3 and that Paper build) |
+| `velocity` | velocity: a version or `{ "fromCatalog": ... }` (the catalog entry is the plain version, such as `4.3.1`) |
+| `backend` | velocity: `{ "minecraft": "<Paper version>" }`, the plain Paper servers the players stay on |
+| `plugins` | globs of the jars under test, relative to the config file (default `../build/libs/*.jar`; sources, javadoc and test jars are skipped); the build has to have run |
+| `dependencies` | `"luckperms"`, or `{ "url", "sha256" }` (the checksum is mandatory) |
+| `reset` | paths relative to the server (or proxy) directory that are deleted before every scenario, in addition to the worlds and the defaults above |
+| `scenarios` | globs of scenario files (default `*.scenario.ts`) |
+
+Unknown keys are an error. Everything except the jar globs is resolved before anything is downloaded.
+
+### Commands
+
+```
+paper-e2e run [--only <id>]... [--parallel <n>] [--control] [--java <path>] [--out <dir>] [--base-port <port>] [--record-packets <re>] [--no-cds] [--refresh]
+paper-e2e check [--fix]
+paper-e2e typecheck
+paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <v>] [--backend-minecraft <v>] [--plugin-name <name>]
+```
+
+- `--only <id>` re-runs just that scenario after a fix.
+- `--parallel <n>` runs n scenarios at once, each on its own copy of the server and its own ports; use at most one worker per CPU core (a Paper server takes 1 GB, a proxy scenario starts one Paper per backend).
+- `--control` installs **without** the plugin under test. Its checks are expected to FAIL; that is the evidence that they can. The report says so at the top. The exit code is 0 only when every scenario has a check that failed (a scenario that passes without the plugin proves nothing); the shared workflow runs it after the normal run.
+- The report (`.e2e/report/report.md`, `results.json`, one console log per scenario and server) records the commit, the Paper/Velocity builds, the Java version, the client protocol and the SHA-256 of every installed jar.
+- Behind an HTTP proxy set `NODE_USE_ENV_PROXY=1`.
+
+## Writing scenarios
+
+One file per plan item of `TESTING.md`, named after it (`bt-003.scenario.ts` for `### BT-003: ...`). `paper-e2e check` enforces the structure below; the guideline lists what it cannot.
+
+```ts
+import { scenario } from "@okocraft/paper-e2e";
+
+const PURR = "minecraft:entity.cat.purr";
+/** The per-player hug cooldown (CB-004), plus a margin. */
+const HUG_COOLDOWN_MS = 1_200;
+
+export default scenario({
+  id: "BT-003",                          // the plan item; the file is bt-003.scenario.ts
+  title: "/hug hugs another player, and /hug on oneself gives the self-hug message",
+  bots: [{ username: "Alice", recordPackets: /world_particles|sound_effect/ }, "Bob"],
+  setupCommands: ["op Alice"],
+  async run(env, t) {
+    const [alice, bob] = [env.bot("Alice"), env.bot("Bob")];
+    const purr = await env.learnSound("Alice", PURR);
+    await env.gather("Alice", "Bob");
+
+    await t.step("Alice runs /hug Bob", async () => {
+      // act: clear what the bots received, do it, wait for the effect, wait until the game is quiet
+      await env.act(() => alice.chat("/hug Bob"), { until: () => bob.messages.length > 0 });
+      const [a, b] = [alice.received(), bob.received()];
+      t.check({
+        key: "player",                    // the report id is BT-003:player
+        title: "Alice and Bob get the player-to-player feedback",
+        observed: { alice: a, bob: b },   // raw values; they become the evidence
+        expect: {                         // what a pass shows, one named condition each
+          "Alice is told she hugged Bob": a.messages.some((m) => m.includes("Hugged Bob!")),
+          "both hear one purr": a.sounds(purr) === 1 && b.sounds(purr) === 1,
+        },
+      });
+    });
+
+    await t.pause(HUG_COOLDOWN_MS, "let Alice's hug cooldown expire");
+    // ...
+  },
+});
+```
+
+- **`t.check`** passes when every `expect` entry is true; a failure lists the entries that were not met. The `covers` of a check default to the `Covers:` of the plan item.
+- **`t.step`** names the action. The title is the "Executed" column of the checks made inside it.
+- **Waiting.** `env.act` (clear, act, wait for `until`, settle) and `env.settle` collect what the game sends; `env.waitUntil` waits for what must happen. `t.pause(ms, reason)` is the one deliberate wait: a cooldown, or the window of a "must not happen" check (pair those with a positive control). Importing `sleep` is a lint error.
+- **Every scenario gets a `<id>:server-errors` check**: no `ERROR`/`FATAL` from the moment the bots joined (the proxy and all backends on Velocity). Errors a scenario causes on purpose go in `expectedErrors: [{ pattern, because }]`.
+- **`t.checkAbsent`** is the one way to check that something did *not* happen. It names a `control` (the `key` of a check of this scenario that shows the observation works; a scenario that has no way to show it needs one added), a `window` (`{ ms, reason }`: the harness waits, you do not), what to `observe` after the window and what to `expect` of it. When the control did not pass, the result is `UNVERIFIED`, not `PASS`.
+- `setup(env)` (optional) arranges after the bots joined; a throw there aborts the scenario.
+
+A proxy scenario uses `proxyScenario` with `backends: ["hub", "game"]` (the first one is where players join), `files` (written under the proxy directory) and `setupCommands`; `env` is a `ProxyEnv`.
+
+### Static checks: `paper-e2e check`
+
+Runs, always all four: the formatter (`oxfmt`, config shipped in the package), the linter (`oxlint` with the shipped config and the scenario rules), the type check, and the plan check (every `BT`/`OP` item of `TESTING.md`, or the prefixes of `automate`, has exactly one scenario). `--fix` formats and fixes. The scenario rules:
+
+| Rule | Catches |
+| --- | --- |
+| `scenario-id` | an `id` that is not a plan item, or a file not named after it |
+| `scenario-export` | a file that does not `export default scenario({ ... })` |
+| `absent-control` | a `checkAbsent` whose `control` is not a check of the file, or without `window: { ms, reason }` |
+| `named-duration` | a number in `t.pause`, `waitUntil`/`waitFor` timeouts, `ms` or `timeoutMs`: name the constant |
+| `no-try-catch` | catching an error in a scenario file |
+| `no-sleep` | `sleep` / `setTimeout` (use `act`, `settle`, `waitUntil`, `t.pause`) |
+| `await-harness` | a harness call that returns a promise and is not awaited |
+| `check-shape` | non-literal or non-kebab `key`/`title`, a key that repeats the id or another key, an `expect` that is not named conditions, a `covers` entry that is not in the plan |
+| `no-manual-error-scan` | `.errors(...)` in a scenario: the implicit check does it |
+| `no-json-evidence` | `JSON.stringify` for evidence: put the values in `observed` |
+
+Plan format: `### <ID>: <title>` headings and a `Covers:` line (`**Covers:** CB-001, DP-002`, or a list below it). The plan is `../TESTING.md` unless `plan` in `e2e.config.json` says otherwise.
+
+What is available, by what you want to observe:
+
+| You want to see | Use |
+| --- | --- |
+| What a player receives | `bot.received()` (`messages`, `particles(type)`, `sounds(id)`, `packets(name)`; it serializes into evidence), or the raw `bot.messages`, `bot.sounds`, `bot.particles`, `bot.packets` (with `recordPackets`) |
+| Which sound is which | `await env.learnSound("Alice", "minecraft:entity.cat.purr")` returns the id the client gets; compare `bot.sounds[i].id` |
+| A player act | `bot.chat("/cmd")`, `bot.useEntity(id, { sneaking: true })`, `bot.dig(x, y, z)` (real `BlockBreakEvent`) |
+| The world | `env.gather(...names)` (players next to the first), `env.setBlock`, `env.fill`, `env.count("oak_leaves", from, to)`, `env.teleport`, `env.helper("e2espawn cow Bessie 0 -60 2")` |
+| Another plugin reacting | `env.helper("e2elisten <event class>")` (logs), `e2ecancel <event class>` (cancels it first) |
+| Permissions | `dependencies: ["luckperms"]`, `env.permission(player, node, "true" \| "false" \| "unset")` (Paper) or `lpv ...` on the proxy console |
+| Proxy state | `env.players()`, `env.serverOf(name)`, `env.waitForCommand(name)`, `env.execute(player, command)`, `env.backend(name)` |
+| A refused login | `await env.tryJoin("Bob")` returns `{ joined: false, reason }` |
+| Waiting | `env.act`, `env.settle`, `env.waitUntil(async () => ...)`, `server.runUntil(command, /pattern/)`, `bot.waitFor(...)`; `t.pause(ms, reason)` only for game time and "must not happen" windows, and then with a control |
+
+Things learned the hard way (they cost an hour each):
+
+- A plain `/playsound` is sent by name; plugins send a registry id. `learnSound` plays the sound the way plugins do and gives you the id.
+- The console `setblock`/`fill` commands fire no player events. Break blocks with `bot.dig` (creative mode, next to the block).
+- Velocity limits logins to one per address per 3 seconds; the test proxy disables it, or the second bot never connects.
+- A proxy plugin may register its commands some time after start (VelocityCommandAliases waits 10 seconds): `env.waitForCommand` instead of a sleep.
+- On Velocity, LuckPerms' command is `lpv`.
+- Paper's nether has no negative heights: build above a platform (`y = 64`).
+- Vanilla keeps changing the world (random ticks: leaf decay, growth), and fires the same events as a plugin would. Run the control run (`--control`) for every new scenario: the first version of the FastLeafDecay "an event cancelled by another plugin keeps the leaves" scenario passed without the plugin, because vanilla decay fires the same event. Turning `random_tick_speed` off (per dimension: `env.inWorld(world, "gamerule random_tick_speed 0")`) leaves only the plugin as the cause.
+- The plugin jar of a repository built with gradle-plugins v2 is the shadow jar, which `./gradlew build` produces (the plain `jar` task is disabled): after `./gradlew jar`, the old jar in `build/libs` is tested without any error. The report lists the SHA-256 of every installed jar; compare it when a result is surprising.
+- A proxy's own fallback hides a plugin's fallback: Velocity sends a kicked player to the first server of its `try` list by itself, so a "kicked players land on the fallback server" check passes without the plugin unless the fallback is a third server (`backends: ["hub", "game", "safe"]`). The control run (`--control`) showed it.
+- Tab completion is not covered: the bot's `tab_complete` request got no answer from the proxy (or from the backend) in the pilots, so a completion check has to stay manual (`UNVERIFIED`) until that is understood.
 
 ## Speed
 
-Most of a scenario's time is fixed overhead: Paper boots in 13-15 s and the bots need 5-9 s to join, on every fresh server. The harness reduces this in three ways.
+A scenario's time is mostly fixed: Paper starts in about 10 s with the class-data-sharing archive (`<e2e dir>/.e2e/server/.e2e/app.jsa`, created on the first run; delete it after changing Java or Paper), Velocity in under a second, and bots need 5-9 s to join. `--parallel` and waiting for conditions instead of time are the two levers.
 
-- **Faster starts.** `run` creates a class-data-sharing archive once (`<server-dir>/.e2e/app.jsa`, by starting the prepared server and stopping it) and starts every server with it, together with a serial GC and C1-only JIT (`DEFAULT_JVM_ARGS`). A start drops from about 15 s to 10 s. Delete the archive after changing Java or `paper.jar`; `--no-cds` disables it.
-- **Parallel scenarios.** `--parallel <n>` runs n scenarios at once, each on its own copy of the server directory (large read-only directories are linked) and its own port (`--base-port` + worker number). Every scenario still gets a fresh server. Use at most one worker per CPU core (a server uses 1 GB by default).
-- **Waits for conditions, not for time.** `env.sayUntil(name, text, /pattern/)` returns when the bot received the expected message, `env.helper(...)` returns at the helper's first line, `env.permission(...)` returns at LuckPerms' answer, and `bot.waitFor(predicate)` / `server.runUntil(command, /pattern/)` do the same for your own checks. A check that something does **not** happen still needs a fixed window; keep it short and give it a control.
+## Developing the harness
 
-`--only <id>` (repeatable) runs just the named scenarios, for re-running after a fix instead of the whole set.
+```sh
+cd paper-e2e/harness
+pnpm install
+pnpm run check            # oxfmt, oxlint, tsc, node --test
+pnpm run build:helpers    # builds both helper plugins with Gradle into helpers/
+pnpm run build            # dist/ (the package ships compiled JS: Node does not strip types in node_modules)
+pnpm run pack             # the release tarball (what the release workflow attaches)
+```
+
+To try local changes in a repository, run `pnpm run pack` and then `npx --package <path to>/okocraft-paper-e2e-<version>.tgz paper-e2e run`.

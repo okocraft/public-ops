@@ -188,13 +188,12 @@ importers:
 
   .:
     dependencies:
-      mineflayer:
-        specifier: 4.39.0
-        version: 4.39.0
-    devDependencies:
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
+      mineflayer:
+        specifier: 4.39.0
+        version: 4.39.0
       oxfmt:
         specifier: 0.81.0
         version: 0.81.0

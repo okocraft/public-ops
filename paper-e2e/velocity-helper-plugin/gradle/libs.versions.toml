@@ -1,0 +1,11 @@
+[versions]
+velocity = "4.3.1"
+
+# gradle plugins
+gradle-plugins = "2.0.0-beta.3"
+
+[libraries]
+platform-velocity = { module = "com.velocitypowered:velocity-api", version.ref = "velocity" }
+
+[plugins]
+velocityPlugin = { id = "dev.siroshun.gradle.plugins.velocity-plugin", version.ref = "gradle-plugins" }

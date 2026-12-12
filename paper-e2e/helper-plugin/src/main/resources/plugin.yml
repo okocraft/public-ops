@@ -16,3 +16,9 @@ commands:
     description: Set a player's equipment slot.
   e2elisten:
     description: Log every call of an event class (after all other listeners).
+  e2esound:
+    description: Play a sound to a player through the Adventure API.
+  e2ecount:
+    description: Count the blocks of one material in a cuboid.
+  e2ecancel:
+    description: Cancel every call of an event class (LOWEST priority).

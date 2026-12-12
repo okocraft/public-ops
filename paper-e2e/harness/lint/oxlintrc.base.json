@@ -1,0 +1,27 @@
+{
+  "plugins": ["typescript", "unicorn", "oxc", "import", "node"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "env": { "node": true },
+  "rules": {
+    "no-unused-vars": "error",
+    "eqeqeq": "error",
+    "prefer-const": "error",
+    "no-console": "error",
+    "unicorn/no-array-fill-with-reference-type": "off",
+    "paper-e2e/scenario-id": "error",
+    "paper-e2e/no-sleep": "error",
+    "paper-e2e/await-harness": "error",
+    "paper-e2e/check-shape": "error",
+    "paper-e2e/no-manual-error-scan": "error",
+    "paper-e2e/no-json-evidence": "error",
+    "paper-e2e/absent-control": "error",
+    "paper-e2e/named-duration": "error",
+    "paper-e2e/no-try-catch": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.scenario.ts"],
+      "rules": { "paper-e2e/scenario-export": "error" }
+    }
+  ]
+}
