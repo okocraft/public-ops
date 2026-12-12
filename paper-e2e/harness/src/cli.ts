@@ -26,7 +26,7 @@ Options of run:
   --parallel <n>         scenarios at the same time, each on its own server copy and port (default 1)
   --java <path>          java executable (default: $JAVA_HOME/bin/java, then java)
   --out <dir>            report directory (default <e2e dir>/.e2e/report)
-  --base-port <port>     port of the first server (default 25565)
+  --base-port <port>     fixed port of the first server (default: every scenario gets a free port, so runs never clash)
   --record-packets <re>  packet names every bot records, e.g. 'world_particles|sound_effect'
   --no-cds               skip the class-data-sharing archive that shortens server starts
   --refresh              download Paper and the plugins again
@@ -80,7 +80,7 @@ async function main(): Promise<number> {
       out: { type: "string" },
       only: { type: "string", multiple: true, default: [] },
       parallel: { type: "string", default: "1" },
-      "base-port": { type: "string", default: "25565" },
+      "base-port": { type: "string" },
       "record-packets": { type: "string" },
       "no-cds": { type: "boolean", default: false },
       refresh: { type: "boolean", default: false },
@@ -134,7 +134,10 @@ async function main(): Promise<number> {
       java: values.java ?? javaExecutable(),
       only: values.only,
       parallel: positiveInteger(values.parallel, "--parallel"),
-      basePort: positiveInteger(values["base-port"], "--base-port"),
+      basePort:
+        values["base-port"] === undefined
+          ? undefined
+          : positiveInteger(values["base-port"], "--base-port"),
       cds: !values["no-cds"],
       refresh: values.refresh,
       control: values.control,

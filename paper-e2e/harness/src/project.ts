@@ -34,7 +34,8 @@ export interface RunOptions {
   readonly out?: string;
   readonly only: readonly string[];
   readonly parallel: number;
-  readonly basePort: number;
+  /** Port of the first server; without it every scenario gets a free port. */
+  readonly basePort?: number | undefined;
   readonly cds: boolean;
   readonly recordPackets?: RegExp;
   /** Download Paper, ViaVersion and the other plugins again even when they are cached. */
