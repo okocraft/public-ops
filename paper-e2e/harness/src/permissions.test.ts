@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { LUCKPERMS_REPLY, permissionCommand } from "./permissions.ts";
+import { LUCKPERMS_REPLY, permissionCommand, runLuckPerms } from "./permissions.ts";
 
 describe("permissionCommand", () => {
   it("sets a node of a user on Paper", () => {
@@ -30,5 +30,38 @@ describe("permissionCommand", () => {
 
   it("recognises the answer of LuckPerms", () => {
     assert.match("[LP] Set a.b to true for Alice in context global.", LUCKPERMS_REPLY);
+  });
+});
+
+const answering = (lines: string[]) => ({
+  runUntil: async () => lines,
+});
+
+describe("runLuckPerms", () => {
+  it("returns the lines of the answer", async () => {
+    const lines = ["[LP] Set a.b to true for Alice in context global."];
+    assert.deepEqual(
+      await runLuckPerms(answering(lines), "lp user Alice permission set a.b true"),
+      lines,
+    );
+  });
+
+  it("says the dependency is missing when nothing answers", async () => {
+    await assert.rejects(
+      runLuckPerms(answering(["Unknown or incomplete command, see below for error"]), "lp x"),
+      /"luckperms" in the "dependencies"/,
+    );
+  });
+
+  it("refuses an answer that the player was not found", async () => {
+    await assert.rejects(
+      runLuckPerms(answering(["[LP] A user for Alice could not be found."]), "lp x"),
+      /refused.*could not be found/,
+    );
+  });
+
+  it("accepts the answer of an unset that had nothing to remove", async () => {
+    const lines = ["[LP] Alice does not have a.b set in context global."];
+    assert.deepEqual(await runLuckPerms(answering(lines), "lp x"), lines);
   });
 });

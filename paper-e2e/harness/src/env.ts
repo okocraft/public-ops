@@ -1,6 +1,6 @@
 import { JoinRefused, TestBot, type BotSpec } from "./bot.ts";
 import { parseHelperLine, toPosition, type HelperLine, type PlayerPosition } from "./helper-log.ts";
-import { LUCKPERMS_REPLY, permissionCommand, type PermissionValue } from "./permissions.ts";
+import { permissionCommand, runLuckPerms, type PermissionValue } from "./permissions.ts";
 import { PaperServer, type PaperServerOptions } from "./paper.ts";
 import { sleep } from "./text.ts";
 
@@ -342,24 +342,21 @@ export class E2eEnv extends BotEnv {
   /**
    * Sets a permission of one player through LuckPerms (declare `"dependencies": ["luckperms"]` in the
    * config): `true`/`false` set the node, `unset` removes it. Resolves with the lines LuckPerms printed
-   * once it has answered. Test permissions with this, not with `op`.
+   * once it has answered; throws when it does not (see {@link runLuckPerms}). Test permissions with this,
+   * not with `op`. The change may need a moment to apply to an online player: wait for the effect.
    */
   async permission(name: string, node: string, value: PermissionValue): Promise<string[]> {
-    return await this.#luckPerms(permissionCommand("lp", `user ${name}`, node, value));
+    return await runLuckPerms(this.server, permissionCommand("lp", `user ${name}`, node, value));
   }
 
   /** Grants a permission node to every player (LuckPerms' default group); see {@link permission}. */
   async grant(node: string): Promise<string[]> {
-    return await this.#luckPerms(permissionCommand("lp", "group default", node, "true"));
+    return await runLuckPerms(this.server, permissionCommand("lp", "group default", node, "true"));
   }
 
   /** Takes a node away from the default group again, after {@link grant}. */
   async revoke(node: string): Promise<string[]> {
-    return await this.#luckPerms(permissionCommand("lp", "group default", node, "unset"));
-  }
-
-  async #luckPerms(command: string): Promise<string[]> {
-    return await this.server.runUntil(command, LUCKPERMS_REPLY, 3000, 150);
+    return await runLuckPerms(this.server, permissionCommand("lp", "group default", node, "unset"));
   }
 
   /**

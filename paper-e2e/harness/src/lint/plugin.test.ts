@@ -189,6 +189,18 @@ const cases: readonly Case[] = [
   },
   {
     rule: "await-harness",
+    good: scenario(`await env.grant("a.b");\n${CHECK}`),
+    bad: scenario(`env.grant("a.b");\n${CHECK}`),
+    message: /`grant` returns a promise/,
+  },
+  {
+    rule: "await-harness",
+    good: scenario(`await env.revoke("a.b");\n${CHECK}`),
+    bad: scenario(`env.revoke("a.b");\n${CHECK}`),
+    message: /`revoke` returns a promise/,
+  },
+  {
+    rule: "await-harness",
     good: scenario(`const filled = [0].fill(1);\n[0].fill(2);\n${CHECK}`),
     bad: scenario(`env.fill([0, 0, 0], [1, 1, 1], "minecraft:stone");\n${CHECK}`),
     message: /`fill` returns a promise/,
