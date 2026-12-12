@@ -1,9 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, relative, resolve } from "node:path";
 import { pluginNameOfJar } from "./config.ts";
-
-const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+import { PACKAGE_ROOT } from "./self-resolution.ts";
 
 export function packageVersion(): string {
   return (
@@ -11,9 +9,9 @@ export function packageVersion(): string {
   ).version;
 }
 
-/** Where a release of this package is published (see `.github/workflows/paper-e2e-release.yml`). */
-export function releaseUrl(version: string): string {
-  return `https://github.com/okocraft/public-ops/releases/download/paper-e2e-v${version}/okocraft-paper-e2e-${version}.tgz`;
+/** The command that runs a release of this package, for the documentation and messages. */
+export function launchCommand(version: string): string {
+  return `npx --package https://github.com/okocraft/public-ops/releases/download/paper-e2e-v${version}/okocraft-paper-e2e-${version}.tgz paper-e2e`;
 }
 
 export interface InitOptions {
@@ -72,26 +70,9 @@ export function init(options: InitOptions): string[] {
       : {
           minecraft: options.minecraft ?? { fromCatalog: `${up}/gradle/libs.versions.toml#paper` },
         };
-  const config = { ...versions, plugins: [`${up}/build/libs/${pluginName}-*.jar`] };
+  const config = { ...versions, paperE2e: packageVersion() };
   const files: Record<string, string> = {
     "e2e.config.json": `${JSON.stringify(config, null, 2)}\n`,
-    "package.json": `${JSON.stringify(
-      {
-        name: "e2e",
-        private: true,
-        type: "module",
-        devDependencies: { "@okocraft/paper-e2e": releaseUrl(packageVersion()) },
-        engines: { node: ">=24" },
-      },
-      null,
-      2,
-    )}\n`,
-    "tsconfig.json": `${JSON.stringify(
-      { extends: "@okocraft/paper-e2e/tsconfig.base.json", include: ["*.ts"] },
-      null,
-      2,
-    )}\n`,
-    ".gitignore": "node_modules/\n",
     "op-000-smoke.scenario.ts":
       platform === "velocity" ? proxySmokeScenario(pluginName) : smokeScenario(pluginName),
   };

@@ -9,7 +9,8 @@
   "files": [
     "dist",
     "helpers",
-    "tsconfig.base.json"
+    "tsconfig.base.json",
+    "npm-shrinkwrap.json"
   ],
   "type": "module",
   "main": "dist/index.js",
@@ -30,7 +31,8 @@
     "test": "node --test \"src/**/*.test.ts\"",
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
     "build:helpers": "node scripts/build-helpers.ts",
-    "pack": "pnpm run build:helpers && pnpm run build && pnpm pack"
+    "pack": "pnpm run build:shrinkwrap && pnpm run build:helpers && pnpm run build && pnpm pack",
+    "build:shrinkwrap": "node scripts/build-shrinkwrap.ts"
   },
   "dependencies": {
     "@types/node": "26.6.11",

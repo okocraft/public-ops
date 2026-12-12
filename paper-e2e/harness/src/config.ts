@@ -8,6 +8,8 @@ export type DependencySpec =
 
 /** `e2e.config.json` as written by a person; see {@link parseConfig}. */
 export interface RawConfig {
+  /** The version of `@okocraft/paper-e2e` the scenarios were written for (`1.2.3`). */
+  readonly paperE2e?: string;
   readonly platform?: "paper" | "velocity";
   /**
    * paper: the Minecraft version, or where to read it from (the Paper version of the version
@@ -36,6 +38,7 @@ export interface RawConfig {
 
 export interface ResolvedConfig {
   readonly dir: string;
+  readonly paperE2e: string | null;
   readonly platform: "paper" | "velocity";
   /** The Minecraft version of the Paper server (or of the backends of a proxy), such as `26.3`. */
   readonly minecraft: string;
@@ -69,6 +72,7 @@ export function parseConfig(json: unknown): RawConfig {
   }
   const object = json as Record<string, unknown>;
   const known = [
+    "paperE2e",
     "platform",
     "minecraft",
     "velocity",
@@ -81,6 +85,13 @@ export function parseConfig(json: unknown): RawConfig {
   const unknown = Object.keys(object).filter((key) => !known.includes(key));
   if (unknown.length > 0) {
     fail(`Unknown key(s) in the config: ${unknown.join(", ")}. Known: ${known.join(", ")}.`);
+  }
+  const paperE2e = object["paperE2e"];
+  if (
+    paperE2e !== undefined &&
+    (typeof paperE2e !== "string" || !/^\d+\.\d+\.\d+$/.test(paperE2e))
+  ) {
+    fail(`"paperE2e" must be a version such as "0.2.0".`);
   }
   const platform = object["platform"] ?? "paper";
   if (platform !== "paper" && platform !== "velocity") {
@@ -122,6 +133,7 @@ export function parseConfig(json: unknown): RawConfig {
     }
   }
   return {
+    ...(paperE2e === undefined ? {} : { paperE2e }),
     platform,
     ...(object["minecraft"] === undefined
       ? {}
@@ -254,6 +266,7 @@ export function loadConfig(file: string): ResolvedConfig {
   const dependencies = raw.dependencies ?? [];
   return {
     dir,
+    paperE2e: raw.paperE2e ?? null,
     platform,
     minecraft: version.minecraft,
     build: version.build,

@@ -32,6 +32,11 @@ describe("init", () => {
     assert.equal(config.minecraft, "26.3");
     assert.equal(config.build, 273);
     assert.deepEqual(config.plugins, [join(root, "build", "libs", "Hugs-1.5.jar")]);
+    assert.match(config.paperE2e ?? "", /^\d+\.\d+\.\d+$/);
+    assert.deepEqual(written.toSorted(), [
+      join("e2e", "e2e.config.json"),
+      join("e2e", "op-000-smoke.scenario.ts"),
+    ]);
     assert.match(
       readFileSync(join(root, "e2e", "op-000-smoke.scenario.ts"), "utf8"),
       /Enabling Hugs/,

@@ -63,7 +63,7 @@ All three give `npx paper-e2e ...` and a pinned version per repository. The help
 
 ### Option B: tarball attached to a GitHub Release (no registry) — recommended
 
-- The same `npm pack` output is attached to a `paper-e2e-vX.Y.Z` release of `okocraft/public-ops`; repositories depend on the release URL in `e2e/package.json`, and the lockfile records the integrity.
+- The same `npm pack` output is attached to a `paper-e2e-vX.Y.Z` release of `okocraft/public-ops`. Repositories keep only the version (`paperE2e` in `e2e/e2e.config.json`) and install nothing. Integrity is defended on the shared side: the release workflow attests the build provenance, the shared E2E workflow validates the version, builds the URL itself and verifies the attestation, and the package ships `npm-shrinkwrap.json` for its own dependencies.
 - Renovate: one custom manager (a regex manager on the `github-releases` datasource) in the shared `okocraft/renovate-config` (a new `paper-e2e/renovate.json5` preset). It is written once and each repository only adds one `extends` line, so it is not a per-repository cost.
 - Pros: no npm account or organization; nothing new to trust besides GitHub; public release assets need no authentication.
 - Cons: URL dependencies are a little less familiar than a registry name; the first release needs the pack-and-attach step in a workflow.
@@ -79,7 +79,7 @@ Recommendation: **B**. Once the Renovate manager lives in the shared config, its
 ## Decision 2: where scenario authoring support lives
 
 - The harness exports `defineScenario` and the types as the package's public API (already shaped this way); `e2e/` needs only the package and TypeScript type-stripping (Node 24+), no build step.
-- `paper-e2e init` writes `e2e/` (a minimal config, a `package.json` whose only dependency is the pinned package, a `tsconfig.json` extending the packaged base, an example scenario, a `.gitignore` for `node_modules/`; `.e2e/` ignores itself). Everything shared by repositories (defaults, TypeScript, tsconfig) ships in the package, so an agent starting from `TESTING.md` has a template instead of reading the harness source.
+- `paper-e2e init` writes `e2e/` (a minimal config and an example scenario; nothing is installed in the repository, and `.e2e/` ignores itself). Everything shared by repositories (defaults, TypeScript, tsconfig) ships in the package, so an agent starting from `TESTING.md` has a template instead of reading the harness source.
 - The existing skills change from "how to assemble the environment" to "how to write scenarios and read the report": the *environment* stage becomes one command.
 
 ## Decision 3: CI shape (pre-release, manual)

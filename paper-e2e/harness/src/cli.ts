@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
-import { dirname, resolve as resolvePath } from "node:path";
 import { parseArgs } from "node:util";
 import { ConfigError, loadConfig } from "./config.ts";
-import { init } from "./init.ts";
+import { init, launchCommand, packageVersion } from "./init.ts";
 import { runProject } from "./project.ts";
+import { resolveOwnPackage } from "./self-resolution.ts";
+import { typecheck } from "./typecheck.ts";
 
 const USAGE = `Usage:
   paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <version>] [--backend-minecraft <version>] [--plugin-name <name>]
@@ -95,26 +94,21 @@ async function main(): Promise<number> {
         ? "Nothing to write: the files exist."
         : `Wrote:\n${written.map((f) => `  ${f}`).join("\n")}`,
     );
-    console.log(
-      "Next: pnpm install (in the e2e folder), build the plugin, then: pnpm exec paper-e2e run",
-    );
+    console.log(`Next: build the plugin, then: ${launchCommand(packageVersion())} run`);
     return 0;
   }
   if (command === "typecheck") {
-    const configFile = values.config ?? defaultConfigFile();
-    const tsc = resolvePath(
-      dirname(createRequire(import.meta.url).resolve("typescript/package.json")),
-      "bin",
-      "tsc",
-    );
-    const result = spawnSync(process.execPath, [tsc, "-p", resolvePath(dirname(configFile))], {
-      stdio: "inherit",
-    });
-    return result.status ?? 1;
+    return typecheck(loadConfig(values.config ?? defaultConfigFile()));
   }
   if (command === "run") {
     const configFile = values.config ?? defaultConfigFile();
-    return await runProject(loadConfig(configFile), {
+    const config = loadConfig(configFile);
+    if (config.paperE2e !== null && config.paperE2e !== packageVersion()) {
+      console.warn(
+        `Warning: the config asks for paper-e2e ${config.paperE2e}, but this is ${packageVersion()}. Run it with: ${launchCommand(config.paperE2e)} run`,
+      );
+    }
+    return await runProject(config, {
       java: values.java ?? javaExecutable(),
       only: values.only,
       parallel: positiveInteger(values.parallel, "--parallel"),
@@ -131,6 +125,12 @@ async function main(): Promise<number> {
   console.error(USAGE);
   return 2;
 }
+
+if (Number(process.versions.node.split(".")[0]) < 24) {
+  console.error(`paper-e2e needs Node.js 24 or newer; this is ${process.versions.node}.`);
+  process.exit(2);
+}
+resolveOwnPackage();
 
 try {
   process.exit(await main());

@@ -16,18 +16,24 @@ Test servers run with `online-mode=false`. The harness refuses to start a Paper 
 
 ## Use it in a plugin repository
 
-Requirements: Node.js 24+, pnpm, a Java runtime that the Minecraft version needs (the harness uses `$JAVA_HOME` or `--java`), and the plugin built by its own Gradle build.
+Requirements: Node.js 24+, a Java runtime that the Minecraft version needs (the harness uses `$JAVA_HOME` or `--java`), and the plugin built by its own Gradle build. A repository installs nothing: no `package.json`, no lockfile, no `tsconfig.json`.
 
 ```sh
 cd <repository>
-npx --package <release tarball URL> paper-e2e init      # once: creates e2e/ (never overwrites)
-cd e2e && pnpm install
-cd .. && ./gradlew build
-cd e2e && pnpm exec paper-e2e run
-cd e2e && pnpm exec paper-e2e typecheck                  # optional: type-check the scenarios
+CLI="npx --package https://github.com/okocraft/public-ops/releases/download/paper-e2e-v<version>/okocraft-paper-e2e-<version>.tgz paper-e2e"
+$CLI init                    # once: creates e2e/ (never overwrites)
+./gradlew build
+$CLI run                     # prepares the servers, runs the scenarios, writes the report
+$CLI typecheck               # optional: type-check the scenarios
 ```
 
-`init` takes `--platform velocity --backend-minecraft <paper version>` for a proxy plugin. The release tarball URL is in the [releases](https://github.com/okocraft/public-ops/releases) (`paper-e2e-v*`); `e2e/package.json` pins it, and Renovate updates it through the shared preset. That pin is the only dependency a repository declares: the TypeScript and `@types/node` it needs ship with the package, `e2e/tsconfig.json` only extends `@okocraft/paper-e2e/tsconfig.base.json`, and `.e2e/` (the server, the cache and the report) ignores itself in Git.
+`init` takes `--platform velocity --backend-minecraft <paper version>` for a proxy plugin. The release URL is in the [releases](https://github.com/okocraft/public-ops/releases) (`paper-e2e-v*`). The version the scenarios were written for is `paperE2e` in `e2e/e2e.config.json`: the shared workflow builds the URL from it, Renovate updates it, and `run` warns when the running version differs.
+
+What makes a repository need nothing else:
+
+- Scenario files `import "@okocraft/paper-e2e"`, and the CLI resolves that name to the copy that is running (a Node module hook); `typecheck` generates its tsconfig in `.e2e/` from the packaged `tsconfig.base.json` and uses the TypeScript that ships with the package.
+- The package ships `npm-shrinkwrap.json`, so its dependency tree is the same on every `npx` call.
+- `.e2e/` (the server, the cache and the report) ignores itself in Git.
 
 `run` does everything: resolves the versions, downloads and caches Paper (SHA-256 verified; the build the project compiles against), installs the helper plugin, ViaVersion/ViaBackwards when the bot library cannot speak the version, the dependencies and your jars, runs each scenario on a fresh server and writes the report. It exits with 1 when a check fails.
 
@@ -37,6 +43,7 @@ Paper plugin:
 
 ```json
 {
+  "paperE2e": "0.2.0",
   "minecraft": { "fromCatalog": "../gradle/libs.versions.toml#paper" },
   "dependencies": ["luckperms"]
 }
@@ -48,6 +55,7 @@ Velocity plugin:
 
 ```json
 {
+  "paperE2e": "0.2.0",
   "platform": "velocity",
   "velocity": { "fromCatalog": "../gradle/libs.versions.toml#velocity" },
   "backend": { "minecraft": "26.3" },
@@ -57,6 +65,7 @@ Velocity plugin:
 
 | Key | Meaning |
 | --- | --- |
+| `paperE2e` | the `@okocraft/paper-e2e` version the scenarios were written for (`1.2.3`) |
 | `platform` | `paper` (default) or `velocity` |
 | `minecraft` | paper: a version (`"26.3"`) or `{ "fromCatalog": "<path>#<key>" }` (`26.3.build.273-stable` gives Minecraft 26.3 and that Paper build) |
 | `velocity` | velocity: a version or `{ "fromCatalog": ... }` (the catalog entry is the plain version, such as `4.3.1`) |
@@ -143,4 +152,4 @@ pnpm run build            # dist/ (the package ships compiled JS: Node does not 
 pnpm run pack             # the release tarball (what the release workflow attaches)
 ```
 
-To try local changes in a repository, point `e2e/package.json` at `"link:<path to>/paper-e2e/harness"` (after `build:helpers` and `build`).
+To try local changes in a repository, run `pnpm run pack` and then `npx --package <path to>/okocraft-paper-e2e-<version>.tgz paper-e2e run`.

@@ -120,7 +120,7 @@ export interface PreparedServer {
 }
 
 /** `<e2e dir>/.e2e`, which ignores itself in Git so that no repository needs a `.gitignore` entry. */
-function ensureWorkDir(dir: string): string {
+export function ensureWorkDir(dir: string): string {
   const root = join(dir, ".e2e");
   mkdirSync(root, { recursive: true });
   const ignore = join(root, ".gitignore");
