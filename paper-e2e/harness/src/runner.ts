@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { E2eEnv, type E2eEnvOptions } from "./env.ts";
+import type { Plan } from "./plan.ts";
 import { execute, recordCrash } from "./execute.ts";
 import { Recorder, type CheckResult } from "./recorder.ts";
 import type { Scenario } from "./scenario.ts";
@@ -20,6 +21,8 @@ export interface RunOptions {
   readonly basePort?: number;
   /** Prepare a class-data-sharing archive once to shorten every server start (default true). */
   readonly cds?: boolean;
+  /** The test plan: its `Covers:` lines are the default `covers` of a scenario's checks. */
+  readonly plan?: Plan | null;
   readonly onScenario?: (scenario: Scenario) => void;
 }
 
@@ -62,7 +65,7 @@ export async function runScenarios(
         const scenario = scenarios[current];
         if (scenario !== undefined) {
           options.onScenario?.(scenario);
-          results[current] = await runOne(scenario, env, options.logDir);
+          results[current] = await runOne(scenario, env, options.logDir, options.plan ?? null);
         }
       }
     } finally {
@@ -84,6 +87,7 @@ async function runOne(
   scenario: Scenario,
   envOptions: E2eEnvOptions,
   logDir: string | undefined,
+  plan: Plan | null,
 ): Promise<readonly CheckResult[]> {
   const recorder = new Recorder();
   const env = new E2eEnv(envOptions);
@@ -94,7 +98,7 @@ async function runOne(
       files: scenario.files ?? {},
     });
     await env.join(...(scenario.bots ?? []));
-    await execute(env, scenario, recorder);
+    await execute(env, scenario, recorder, plan);
   } catch (error) {
     recordCrash(recorder, scenario, error);
   } finally {

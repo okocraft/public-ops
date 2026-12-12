@@ -1,5 +1,6 @@
 import { ScenarioContext } from "./context.ts";
 import type { BotEnv } from "./env.ts";
+import type { Plan } from "./plan.ts";
 import type { Recorder } from "./recorder.ts";
 import type { ExpectedError } from "./scenario.ts";
 
@@ -20,9 +21,10 @@ export async function execute<E extends BotEnv>(
   env: E,
   scenario: Runnable<E>,
   recorder: Recorder,
+  plan: Plan | null = null,
 ): Promise<void> {
   const marks = env.logs.map((log) => log.mark());
-  const t = new ScenarioContext(recorder, scenario.id);
+  const t = new ScenarioContext(recorder, scenario.id, plan?.get(scenario.id)?.covers ?? []);
   try {
     await scenario.setup?.(env);
     await scenario.run(env, t);

@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, rmSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Plan } from "./plan.ts";
 import { execute, recordCrash } from "./execute.ts";
 import { Recorder, type CheckResult } from "./recorder.ts";
 import type { ProxyScenario } from "./scenario.ts";
@@ -21,6 +22,7 @@ export interface ProxyRunOptions {
   readonly basePort?: number;
   readonly cds?: boolean;
   readonly logDir?: string;
+  readonly plan?: Plan | null;
 }
 
 /**
@@ -106,7 +108,7 @@ async function runOne(
       setupCommands: scenario.setupCommands ?? [],
     });
     await env.join(...(scenario.bots ?? []));
-    await execute(env, scenario, recorder);
+    await execute(env, scenario, recorder, options.plan ?? null);
   } catch (error) {
     recordCrash(recorder, scenario, error);
   } finally {

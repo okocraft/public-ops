@@ -22,6 +22,7 @@ import {
   downloadVerified,
   paperBuildId,
 } from "./download.ts";
+import { loadPlan } from "./plan.ts";
 import { runProxyScenarios } from "./proxy-runner.ts";
 import { runScenarios } from "./runner.ts";
 import type { AnyScenario, ProxyScenario, Scenario } from "./scenario.ts";
@@ -390,6 +391,7 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
       ...(options.recordPackets === undefined ? {} : { recordPackets: options.recordPackets }),
     },
     logDir: join(out, "logs"),
+    plan: loadPlan(config.plan),
   });
 
   const commit = tryRun("git", ["rev-parse", "HEAD"], config.dir);
@@ -471,6 +473,7 @@ async function runProxyProject(config: ResolvedConfig, options: RunOptions): Pro
     cds: options.cds,
     ...(options.recordPackets === undefined ? {} : { recordPackets: options.recordPackets }),
     logDir: join(out, "logs"),
+    plan: loadPlan(config.plan),
   });
   const commit = tryRun("git", ["rev-parse", "HEAD"], config.dir);
   const dirty =

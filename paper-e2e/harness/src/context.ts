@@ -36,9 +36,12 @@ export class ScenarioContext {
   readonly #keys = new Set<string>();
   #step: string | undefined;
 
-  constructor(recorder: Recorder, id: string) {
+  readonly #defaultCovers: readonly string[];
+
+  constructor(recorder: Recorder, id: string, defaultCovers: readonly string[] = []) {
     this.#recorder = recorder;
     this.#id = id;
+    this.#defaultCovers = defaultCovers;
   }
 
   /**
@@ -67,7 +70,7 @@ export class ScenarioContext {
       spec.title,
       failed.length === 0,
       failed.length === 0 ? evidence : `Not met: ${failed.join("; ")}. ${evidence}`,
-      spec.covers ?? [],
+      spec.covers ?? this.#defaultCovers,
       { ...this.#detail(), expected: names.join("; ") },
     );
   }
@@ -78,7 +81,7 @@ export class ScenarioContext {
       this.#idOf(spec.key),
       spec.title,
       spec.reason,
-      spec.covers ?? [],
+      spec.covers ?? this.#defaultCovers,
       this.#detail(),
     );
   }
