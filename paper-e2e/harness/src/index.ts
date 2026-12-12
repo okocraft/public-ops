@@ -6,6 +6,7 @@ export {
   DEFAULT_RECORDED_PACKETS,
   type BotSpec,
   type ParticleEvent,
+  type ReceivedSummary,
   type SoundEvent,
 } from "./bot.ts";
 export { BotEnv, E2eEnv } from "./env.ts";
@@ -14,12 +15,14 @@ export { DEFAULT_JVM_ARGS, KNOWN_SERVER_NOISE, PaperServer, serverProperties } f
 export { Recorder, type CheckDetail } from "./recorder.ts";
 export { runScenarios } from "./runner.ts";
 export {
-  defineProxyScenario,
-  defineScenario,
+  proxyScenario,
+  scenario,
   type AnyScenario,
+  type ExpectedError,
   type ProxyScenario,
   type Scenario,
 } from "./scenario.ts";
+export { ScenarioContext, renderEvidence, type CheckSpec, type UnverifiedSpec } from "./context.ts";
 export { ProxyEnv, velocityConfig, type ProxyPlayer } from "./proxy.ts";
 export { sleep, stripAnsi } from "./text.ts";
 export {

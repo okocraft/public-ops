@@ -35,12 +35,9 @@ describe("init", () => {
     assert.match(config.paperE2e ?? "", /^\d+\.\d+\.\d+$/);
     assert.deepEqual(written.toSorted(), [
       join("e2e", "e2e.config.json"),
-      join("e2e", "op-000-smoke.scenario.ts"),
+      join("e2e", "op-000.scenario.ts"),
     ]);
-    assert.match(
-      readFileSync(join(root, "e2e", "op-000-smoke.scenario.ts"), "utf8"),
-      /Enabling Hugs/,
-    );
+    assert.match(readFileSync(join(root, "e2e", "op-000.scenario.ts"), "utf8"), /Enabling Hugs/);
   });
 
   it("writes a config that loads, for a Velocity plugin", () => {

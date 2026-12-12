@@ -35,6 +35,52 @@ export abstract class BotEnv {
     this.botPort = options.port ?? 25565;
   }
 
+  /** Every server log of the environment: the server, or the proxy and its backends. */
+  abstract get logs(): readonly PaperServer[];
+
+  /**
+   * Clears what the bots received, runs the action, waits for `until` (default: nothing in
+   * particular) and then until the environment is quiet. Returns whether `until` held. Use it
+   * instead of "act, sleep, read": the observation window ends when the game stops sending.
+   */
+  async act(
+    action: () => void | Promise<void>,
+    options: { until?: () => boolean; timeoutMs?: number } = {},
+  ): Promise<boolean> {
+    this.clearAll();
+    await action();
+    const held =
+      options.until === undefined
+        ? true
+        : await this.waitUntil(options.until, options.timeoutMs ?? 3000, 25);
+    await this.settle();
+    return held;
+  }
+
+  /**
+   * Waits until no bot has received anything and no server has logged anything for `quietMs`
+   * (default 300), but at most `maxMs` (default 3000).
+   */
+  async settle(options: { quietMs?: number; maxMs?: number } = {}): Promise<void> {
+    const quietMs = options.quietMs ?? 300;
+    const deadline = Date.now() + (options.maxMs ?? 3000);
+    const signature = (): string =>
+      [
+        ...Object.values(this.bots).map((bot) => bot.activity),
+        ...this.logs.map((log) => log.lines.length),
+      ].join(",");
+    let last = signature();
+    let since = Date.now();
+    while (Date.now() < deadline && Date.now() - since < quietMs) {
+      await sleep(25);
+      const now = signature();
+      if (now !== last) {
+        last = now;
+        since = Date.now();
+      }
+    }
+  }
+
   /** The console that the helper commands run on: the server (or proxy) the bots connect to. */
   protected abstract get console(): PaperServer;
 
@@ -171,6 +217,25 @@ export class E2eEnv extends BotEnv {
 
   protected get console(): PaperServer {
     return this.server;
+  }
+
+  get logs(): readonly PaperServer[] {
+    return [this.server];
+  }
+
+  /**
+   * Puts the players next to the first one. Returns when the server has moved them and the clients
+   * have taken the new position.
+   */
+  async gather(...names: string[]): Promise<void> {
+    const [first, ...others] = names;
+    if (first === undefined) {
+      return;
+    }
+    for (const name of others) {
+      await this.server.runUntil(`tp ${name} ${first}`, /Teleported|No entity|Invalid/, 3000);
+    }
+    await this.settle();
   }
 
   /** Starts the server. With `fresh`, worlds and `resetPaths` are deleted first. */

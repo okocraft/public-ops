@@ -92,6 +92,10 @@ export class ProxyEnv extends BotEnv {
     return this.proxy;
   }
 
+  get logs(): readonly PaperServer[] {
+    return [this.proxy, ...Object.values(this.backends)];
+  }
+
   /** The backend that `name` registers: use it for its console and log. */
   backend(name: string): PaperServer {
     const server = this.backends[name];

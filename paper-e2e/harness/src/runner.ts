@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { E2eEnv, type E2eEnvOptions } from "./env.ts";
+import { execute, recordCrash } from "./execute.ts";
 import { Recorder, type CheckResult } from "./recorder.ts";
 import type { Scenario } from "./scenario.ts";
 import { cdsReadArgs, createSlot, removeSlot, warmUp } from "./slots.ts";
@@ -93,16 +94,9 @@ async function runOne(
       files: scenario.files ?? {},
     });
     await env.join(...(scenario.bots ?? []));
-    await scenario.run(env, recorder);
+    await execute(env, scenario, recorder);
   } catch (error) {
-    const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
-    recorder.check(
-      `${scenario.id}:crash`,
-      `${scenario.title}: scenario aborted`,
-      false,
-      message,
-      scenario.covers ?? [],
-    );
+    recordCrash(recorder, scenario, error);
   } finally {
     await env.stop().catch((error: unknown) => {
       console.error(`failed to stop the server cleanly: ${String(error)}`);

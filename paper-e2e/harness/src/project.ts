@@ -255,7 +255,7 @@ async function loadScenarios(files: readonly string[]): Promise<AnyScenario[]> {
   for (const file of files) {
     const loaded = (await import(resolve(file))) as { default?: Scenario | readonly Scenario[] };
     if (loaded.default === undefined) {
-      throw new Error(`${file} has no default export. Use: export default defineScenario({ ... })`);
+      throw new Error(`${file} has no default export. Use: export default scenario({ ... })`);
     }
     scenarios.push(
       ...(Array.isArray(loaded.default) ? loaded.default : [loaded.default as Scenario]),
@@ -427,7 +427,7 @@ async function loadPlatformScenarios(config: ResolvedConfig): Promise<AnyScenari
   );
   if (wrong.length > 0) {
     throw new Error(
-      `The project's platform is ${config.platform}, but ${wrong.map((s) => s.id).join(", ")} ${config.platform === "paper" ? "use defineProxyScenario" : "use defineScenario"}.`,
+      `The project's platform is ${config.platform}, but ${wrong.map((s) => s.id).join(", ")} ${config.platform === "paper" ? "use proxyScenario" : "use scenario"}.`,
     );
   }
   return all;

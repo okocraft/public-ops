@@ -125,6 +125,23 @@ export interface ParticleEvent {
 }
 
 /** A real Minecraft protocol client that records what the server sends. */
+/** What a bot received; see {@link TestBot.received}. It serializes as plain data for evidence. */
+export interface ReceivedSummary {
+  readonly messages: string[];
+  particles(type: string): number;
+  sounds(id: number): number;
+  packets(name: string): number;
+  toJSON(): unknown;
+}
+
+function countBy(values: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const value of values) {
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export class TestBot {
   readonly username: string;
   readonly messages: ReceivedMessage[] = [];
@@ -186,6 +203,32 @@ export class TestBot {
           z: data.z,
         };
       });
+  }
+
+  /**
+   * What the bot received since the last `clear`, ready for evidence: the plain texts of the chat,
+   * and counters for the recorded packets (the bot must record the matching packets).
+   */
+  received(): ReceivedSummary {
+    const particles = this.particles;
+    const sounds = this.sounds;
+    const packets = this.packets;
+    return {
+      messages: this.messages.map((message) => message.text),
+      particles: (type) => particles.filter((particle) => particle.type === type).length,
+      sounds: (id) => sounds.filter((sound) => sound.id === id).length,
+      packets: (name) => packets.filter((packet) => packet.name === name).length,
+      toJSON: () => ({
+        messages: this.messages.map((message) => message.text),
+        particles: Object.fromEntries(countBy(particles.map((particle) => particle.type))),
+        sounds: Object.fromEntries(countBy(sounds.map((sound) => String(sound.id)))),
+      }),
+    };
+  }
+
+  /** How many things the bot has received since `clear`: changes whenever anything arrives. */
+  get activity(): number {
+    return this.messages.length + this.packets.length;
   }
 
   /** The underlying mineflayer bot, for interactions the wrapper does not cover. */

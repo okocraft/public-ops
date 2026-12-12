@@ -73,7 +73,7 @@ export function init(options: InitOptions): string[] {
   const config = { ...versions, paperE2e: packageVersion() };
   const files: Record<string, string> = {
     "e2e.config.json": `${JSON.stringify(config, null, 2)}\n`,
-    "op-000-smoke.scenario.ts":
+    "op-000.scenario.ts":
       platform === "velocity" ? proxySmokeScenario(pluginName) : smokeScenario(pluginName),
   };
   const written: string[] = [];
@@ -89,69 +89,56 @@ export function init(options: InitOptions): string[] {
 }
 
 function smokeScenario(pluginName: string): string {
-  return `import { defineScenario } from "@okocraft/paper-e2e";
+  return `import { scenario } from "@okocraft/paper-e2e";
 
 /**
- * The baseline every plugin gets: it enables without errors, and a player can join.
- * Replace it with the planned operations of TESTING.md (one file per \`OP-xxx\`).
+ * The baseline every plugin gets: it enables, and a player can join. The implicit
+ * \`OP-000:server-errors\` check covers "no errors in the log". Replace this file with the planned
+ * operations of TESTING.md: one \`<id>.scenario.ts\` per plan item.
  */
-export default defineScenario({
+export default scenario({
   id: "OP-000",
-  title: "${pluginName} enables without errors and a player can join",
+  title: "${pluginName} enables and a player can join",
   bots: ["Alice"],
-  async run(env, recorder) {
+  async run(env, t) {
     const enabled = env.server.lines.filter((line) => line.includes("Enabling ${pluginName}"));
-    recorder.check(
-      "OP-000:enable",
-      "${pluginName} is enabled",
-      enabled.length === 1,
-      \`log lines: \${JSON.stringify(enabled)}\`,
-    );
-    const errors = env.server.errors();
-    recorder.check(
-      "OP-000:errors",
-      "The server log has no errors",
-      errors.length === 0,
-      errors.length === 0 ? "no ERROR/FATAL lines" : errors.join("\\n"),
-    );
+    t.check({
+      key: "enabled",
+      title: "${pluginName} is enabled",
+      observed: { enableLines: enabled },
+      expect: { "the plugin was enabled once": enabled.length === 1 },
+    });
   },
 });
 `;
 }
 
 function proxySmokeScenario(pluginName: string): string {
-  return `import { defineProxyScenario } from "@okocraft/paper-e2e";
+  return `import { proxyScenario } from "@okocraft/paper-e2e";
 
 /**
- * The baseline every proxy plugin gets: it loads without errors, and a player can join through the
- * proxy and ends up on the first backend. Replace it with the planned operations of TESTING.md.
+ * The baseline every proxy plugin gets: it loads, and a player can join through the proxy and ends
+ * up on the first backend. The implicit \`OP-000:server-errors\` check covers "no errors in the log".
+ * Replace this file with the planned operations of TESTING.md: one \`<id>.scenario.ts\` per plan item.
  */
-export default defineProxyScenario({
+export default proxyScenario({
   id: "OP-000",
-  title: "${pluginName} loads without errors and a player can join",
+  title: "${pluginName} loads and a player can join",
   bots: ["Alice"],
-  async run(env, recorder) {
-    const loaded = env.proxy.lines.filter((line) => line.includes("Loaded plugin") && line.toLowerCase().includes("${pluginName.toLowerCase()}"));
-    recorder.check(
-      "OP-000:load",
-      "${pluginName} is loaded",
-      loaded.length === 1,
-      \`log lines: \${JSON.stringify(loaded)}\`,
+  async run(env, t) {
+    const loaded = env.proxy.lines.filter(
+      (line) => line.includes("Loaded plugin") && line.toLowerCase().includes("${pluginName.toLowerCase()}"),
     );
     const server = await env.serverOf("Alice");
-    recorder.check(
-      "OP-000:join",
-      "Alice joins through the proxy and ends up on the first backend",
-      server === "lobby",
-      \`Alice is on \${String(server)}\`,
-    );
-    const errors = env.proxy.errors();
-    recorder.check(
-      "OP-000:errors",
-      "The proxy log has no errors",
-      errors.length === 0,
-      errors.length === 0 ? "no ERROR/FATAL lines" : errors.join("\\n"),
-    );
+    t.check({
+      key: "joined",
+      title: "${pluginName} is loaded, and Alice joins through the proxy",
+      observed: { loadLines: loaded, aliceOn: server },
+      expect: {
+        "the plugin was loaded once": loaded.length === 1,
+        "Alice is on the first backend": server === "lobby",
+      },
+    });
   },
 });
 `;

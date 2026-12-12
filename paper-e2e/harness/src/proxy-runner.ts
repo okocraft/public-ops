@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, rmSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
+import { execute, recordCrash } from "./execute.ts";
 import { Recorder, type CheckResult } from "./recorder.ts";
 import type { ProxyScenario } from "./scenario.ts";
 import { ProxyEnv } from "./proxy.ts";
@@ -105,16 +106,9 @@ async function runOne(
       setupCommands: scenario.setupCommands ?? [],
     });
     await env.join(...(scenario.bots ?? []));
-    await scenario.run(env, recorder);
+    await execute(env, scenario, recorder);
   } catch (error) {
-    const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
-    recorder.check(
-      `${scenario.id}:crash`,
-      `${scenario.title}: scenario aborted`,
-      false,
-      message,
-      scenario.covers ?? [],
-    );
+    recordCrash(recorder, scenario, error);
   } finally {
     await env.stop().catch((error: unknown) => {
       console.error(`failed to stop the proxy cleanly: ${String(error)}`);
