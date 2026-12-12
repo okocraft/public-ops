@@ -21,10 +21,14 @@ export interface RawConfig {
    * `{ "minecraft": "26.3" }`. A plain Paper without plugins; the plugin under test runs on the proxy.
    */
   readonly backend?: { readonly minecraft: string };
-  /** Globs of the plugin jars to install, relative to the config file. */
-  readonly plugins: readonly string[];
+  /** Globs of the plugin jars to install, relative to the config file (default `../build/libs/*.jar`). */
+  readonly plugins?: readonly string[];
   readonly dependencies?: readonly DependencySpec[];
-  /** Paths relative to the server directory that are deleted before every scenario. */
+  /**
+   * Paths relative to the server directory that are deleted before every scenario, in addition to
+   * the defaults: the data folder of each plugin jar (and of LuckPerms), and on Paper `ops.json` and
+   * `usercache.json`.
+   */
   readonly reset?: readonly string[];
   /** Globs of the scenario files, relative to the config file (default `*.scenario.ts`). */
   readonly scenarios?: readonly string[];
@@ -126,7 +130,9 @@ export function parseConfig(json: unknown): RawConfig {
       ? {}
       : { velocity: object["velocity"] as NonNullable<RawConfig["velocity"]> }),
     ...(backend === undefined ? {} : { backend: backend as { minecraft: string } }),
-    plugins: stringList(object["plugins"], "plugins"),
+    ...(object["plugins"] === undefined
+      ? {}
+      : { plugins: stringList(object["plugins"], "plugins") }),
     dependencies: dependencies as DependencySpec[],
     ...(object["reset"] === undefined ? {} : { reset: stringList(object["reset"], "reset") }),
     ...(object["scenarios"] === undefined
@@ -178,6 +184,26 @@ export function parsePaperVersion(value: string): { minecraft: string; build: nu
   return { minecraft, build: build === undefined ? null : Number(build) };
 }
 
+/** `Hugs-1.5.jar` → `Hugs`. */
+export function pluginNameOfJar(file: string): string | null {
+  return /^(.+?)-\d[^/]*\.jar$/.exec(file.split("/").pop() ?? file)?.[1] ?? null;
+}
+
+/** What a scenario must not inherit from the previous one: the data of the plugins and the players. */
+function defaultReset(
+  platform: "paper" | "velocity",
+  jars: readonly string[],
+  dependencies: readonly DependencySpec[],
+): string[] {
+  const names = jars.flatMap((jar) => pluginNameOfJar(jar) ?? []);
+  if (dependencies.includes("luckperms")) {
+    names.push("LuckPerms");
+  }
+  return platform === "velocity"
+    ? names.map((name) => `plugins/${name.toLowerCase()}`)
+    : [...names.map((name) => `plugins/${name}`), "ops.json", "usercache.json"];
+}
+
 /** The jars that a Gradle build writes next to the plugin jar and that are not plugins. */
 const NOT_A_PLUGIN = /-(?:sources|javadoc|tests)\.jar$/;
 
@@ -224,15 +250,17 @@ export function loadConfig(file: string): ResolvedConfig {
     velocity = fromCatalog(raw.velocity as string | { readonly fromCatalog: string });
     version = { minecraft: raw.backend?.minecraft ?? "", build: null };
   }
+  const plugins = expand(raw.plugins ?? ["../build/libs/*.jar"], dir, "plugin jar", NOT_A_PLUGIN);
+  const dependencies = raw.dependencies ?? [];
   return {
     dir,
     platform,
     minecraft: version.minecraft,
     build: version.build,
     velocity,
-    plugins: expand(raw.plugins, dir, "plugin jar", NOT_A_PLUGIN),
-    dependencies: raw.dependencies ?? [],
-    reset: raw.reset ?? [],
+    plugins,
+    dependencies,
+    reset: [...new Set([...defaultReset(platform, plugins, dependencies), ...(raw.reset ?? [])])],
     scenarios: expand(raw.scenarios ?? ["*.scenario.ts"], dir, "scenario file"),
   };
 }

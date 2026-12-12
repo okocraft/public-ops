@@ -1,6 +1,6 @@
 {
   "name": "@okocraft/paper-e2e",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Real-server end-to-end tests for Paper plugins: harness, helper plugin and CLI",
   "license": "Apache-2.0",
   "bin": {
@@ -8,7 +8,8 @@
   },
   "files": [
     "dist",
-    "helpers"
+    "helpers",
+    "tsconfig.base.json"
   ],
   "type": "module",
   "main": "dist/index.js",
@@ -17,7 +18,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./tsconfig.base.json": "./tsconfig.base.json"
   },
   "scripts": {
     "check": "pnpm run fmt:check && pnpm run lint && pnpm run typecheck && pnpm run test",
@@ -31,13 +33,13 @@
     "pack": "pnpm run build:helpers && pnpm run build && pnpm pack"
   },
   "dependencies": {
-    "mineflayer": "4.39.0"
+    "@types/node": "26.6.11",
+    "mineflayer": "4.39.0",
+    "typescript": "7.0.2"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
     "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
-    "typescript": "7.0.2"
+    "oxlint": "1.96.0"
   },
   "engines": {
     "node": ">=24"

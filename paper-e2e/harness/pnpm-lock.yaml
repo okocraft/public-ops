@@ -188,22 +188,22 @@ importers:
 
   .:
     dependencies:
-      mineflayer:
-        specifier: 4.39.0
-        version: 4.39.0
-    devDependencies:
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
+      mineflayer:
+        specifier: 4.39.0
+        version: 4.39.0
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+    devDependencies:
       oxfmt:
         specifier: 0.81.0
         version: 0.81.0
       oxlint:
         specifier: 1.96.0
         version: 1.96.0
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
 
 packages:
 

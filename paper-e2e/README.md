@@ -23,10 +23,11 @@ cd <repository>
 npx --package <release tarball URL> paper-e2e init      # once: creates e2e/ (never overwrites)
 cd e2e && pnpm install
 cd .. && ./gradlew build
-cd e2e && pnpm run e2e                                    # paper-e2e run
+cd e2e && pnpm exec paper-e2e run
+cd e2e && pnpm exec paper-e2e typecheck                  # optional: type-check the scenarios
 ```
 
-`init` takes `--platform velocity --backend-minecraft <paper version>` for a proxy plugin. The release tarball URL is in the [releases](https://github.com/okocraft/public-ops/releases) (`paper-e2e-v*`); `e2e/package.json` pins it, and Renovate updates it through the shared preset.
+`init` takes `--platform velocity --backend-minecraft <paper version>` for a proxy plugin. The release tarball URL is in the [releases](https://github.com/okocraft/public-ops/releases) (`paper-e2e-v*`); `e2e/package.json` pins it, and Renovate updates it through the shared preset. That pin is the only dependency a repository declares: the TypeScript and `@types/node` it needs ship with the package, `e2e/tsconfig.json` only extends `@okocraft/paper-e2e/tsconfig.base.json`, and `.e2e/` (the server, the cache and the report) ignores itself in Git.
 
 `run` does everything: resolves the versions, downloads and caches Paper (SHA-256 verified; the build the project compiles against), installs the helper plugin, ViaVersion/ViaBackwards when the bot library cannot speak the version, the dependencies and your jars, runs each scenario on a fresh server and writes the report. It exits with 1 when a check fails.
 
@@ -37,12 +38,11 @@ Paper plugin:
 ```json
 {
   "minecraft": { "fromCatalog": "../gradle/libs.versions.toml#paper" },
-  "plugins": ["../build/libs/Hugs-*.jar"],
-  "dependencies": ["luckperms"],
-  "reset": ["plugins/Hugs", "ops.json", "usercache.json"],
-  "scenarios": ["*.scenario.ts"]
+  "dependencies": ["luckperms"]
 }
 ```
+
+Only the version source is required. The jars default to `../build/libs/*.jar`, and the data that is reset before every scenario defaults to the data folder of each jar (and of LuckPerms) plus, on Paper, `ops.json` and `usercache.json`.
 
 Velocity plugin:
 
@@ -51,9 +51,7 @@ Velocity plugin:
   "platform": "velocity",
   "velocity": { "fromCatalog": "../gradle/libs.versions.toml#velocity" },
   "backend": { "minecraft": "26.3" },
-  "plugins": ["../build/libs/ServerConnector-*.jar"],
-  "dependencies": ["luckperms"],
-  "reset": ["plugins/serverconnector", "plugins/luckperms"]
+  "dependencies": ["luckperms"]
 }
 ```
 
@@ -63,9 +61,9 @@ Velocity plugin:
 | `minecraft` | paper: a version (`"26.3"`) or `{ "fromCatalog": "<path>#<key>" }` (`26.3.build.273-stable` gives Minecraft 26.3 and that Paper build) |
 | `velocity` | velocity: a version or `{ "fromCatalog": ... }` (the catalog entry is the plain version, such as `4.3.1`) |
 | `backend` | velocity: `{ "minecraft": "<Paper version>" }`, the plain Paper servers the players stay on |
-| `plugins` | globs of the jars under test, relative to the config file; the build has to have run |
+| `plugins` | globs of the jars under test, relative to the config file (default `../build/libs/*.jar`; sources, javadoc and test jars are skipped); the build has to have run |
 | `dependencies` | `"luckperms"`, or `{ "url", "sha256" }` (the checksum is mandatory) |
-| `reset` | paths relative to the server (or proxy) directory that are deleted before every scenario, in addition to the worlds |
+| `reset` | paths relative to the server (or proxy) directory that are deleted before every scenario, in addition to the worlds and the defaults above |
 | `scenarios` | globs of scenario files (default `*.scenario.ts`) |
 
 Unknown keys are an error. Everything except the jar globs is resolved before anything is downloaded.

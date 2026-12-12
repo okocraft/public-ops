@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { dirname, resolve as resolvePath } from "node:path";
 import { parseArgs } from "node:util";
 import { ConfigError, loadConfig } from "./config.ts";
 import { init } from "./init.ts";
@@ -9,6 +12,8 @@ import { runProject } from "./project.ts";
 const USAGE = `Usage:
   paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <version>] [--backend-minecraft <version>] [--plugin-name <name>]
       Creates the E2E folder of the repository in the current directory (never overwrites a file).
+  paper-e2e typecheck [--config <e2e.config.json>]
+      Type-checks the scenarios with the TypeScript the package ships.
   paper-e2e run [--config <e2e.config.json>] [--only <id>]... [--parallel <n>] [--java <path>] [options]
       Prepares the server (Paper, helper plugin, dependencies, your jars), runs the scenarios on a
       fresh server each, and writes the report. Exit code 1 when a check fails.
@@ -40,6 +45,16 @@ function positiveInteger(value: string, option: string): number {
     throw new ConfigError(`${option} must be a positive integer, got "${value}".`);
   }
   return number;
+}
+
+function defaultConfigFile(): string {
+  const file = ["e2e/e2e.config.json", "e2e.config.json"].find((candidate) =>
+    existsSync(candidate),
+  );
+  if (file === undefined) {
+    throw new ConfigError('No e2e.config.json. Run "paper-e2e init" first.');
+  }
+  return file;
 }
 
 async function main(): Promise<number> {
@@ -80,15 +95,25 @@ async function main(): Promise<number> {
         ? "Nothing to write: the files exist."
         : `Wrote:\n${written.map((f) => `  ${f}`).join("\n")}`,
     );
-    console.log("Next: pnpm install (in the e2e folder), build the plugin, then: pnpm run e2e");
+    console.log(
+      "Next: pnpm install (in the e2e folder), build the plugin, then: pnpm exec paper-e2e run",
+    );
     return 0;
   }
+  if (command === "typecheck") {
+    const configFile = values.config ?? defaultConfigFile();
+    const tsc = resolvePath(
+      dirname(createRequire(import.meta.url).resolve("typescript/package.json")),
+      "bin",
+      "tsc",
+    );
+    const result = spawnSync(process.execPath, [tsc, "-p", resolvePath(dirname(configFile))], {
+      stdio: "inherit",
+    });
+    return result.status ?? 1;
+  }
   if (command === "run") {
-    const configFile =
-      values.config ?? ["e2e/e2e.config.json", "e2e.config.json"].find((file) => existsSync(file));
-    if (configFile === undefined) {
-      throw new ConfigError('No e2e.config.json. Run "paper-e2e init" first.');
-    }
+    const configFile = values.config ?? defaultConfigFile();
     return await runProject(loadConfig(configFile), {
       java: values.java ?? javaExecutable(),
       only: values.only,

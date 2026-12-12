@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { pluginNameOfJar } from "./config.ts";
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -30,10 +31,7 @@ export interface InitOptions {
   readonly backendMinecraft?: string;
 }
 
-/** `Hugs-1.5.jar` → `Hugs`. */
-export function pluginNameOfJar(file: string): string | null {
-  return /^(.+?)-\d[^/]*\.jar$/.exec(file)?.[1] ?? null;
-}
+export { pluginNameOfJar };
 
 /** Writes the E2E folder of a repository. Existing files are never overwritten. Returns what it wrote. */
 export function init(options: InitOptions): string[] {
@@ -74,15 +72,7 @@ export function init(options: InitOptions): string[] {
       : {
           minecraft: options.minecraft ?? { fromCatalog: `${up}/gradle/libs.versions.toml#paper` },
         };
-  const config = {
-    ...versions,
-    plugins: [`${up}/build/libs/${pluginName}-*.jar`],
-    dependencies: [],
-    reset:
-      platform === "velocity"
-        ? [`plugins/${pluginName.toLowerCase()}`]
-        : [`plugins/${pluginName}`, "ops.json", "usercache.json"],
-  };
+  const config = { ...versions, plugins: [`${up}/build/libs/${pluginName}-*.jar`] };
   const files: Record<string, string> = {
     "e2e.config.json": `${JSON.stringify(config, null, 2)}\n`,
     "package.json": `${JSON.stringify(
@@ -90,37 +80,18 @@ export function init(options: InitOptions): string[] {
         name: "e2e",
         private: true,
         type: "module",
-        scripts: { e2e: "paper-e2e run", typecheck: "tsc" },
-        devDependencies: {
-          "@okocraft/paper-e2e": releaseUrl(packageVersion()),
-          "@types/node": "26",
-          typescript: "7",
-        },
+        devDependencies: { "@okocraft/paper-e2e": releaseUrl(packageVersion()) },
         engines: { node: ">=24" },
       },
       null,
       2,
     )}\n`,
     "tsconfig.json": `${JSON.stringify(
-      {
-        compilerOptions: {
-          target: "es2024",
-          module: "nodenext",
-          moduleResolution: "nodenext",
-          types: ["node"],
-          noEmit: true,
-          allowImportingTsExtensions: true,
-          erasableSyntaxOnly: true,
-          verbatimModuleSyntax: true,
-          strict: true,
-          skipLibCheck: true,
-        },
-        include: ["*.ts"],
-      },
+      { extends: "@okocraft/paper-e2e/tsconfig.base.json", include: ["*.ts"] },
       null,
       2,
     )}\n`,
-    ".gitignore": "node_modules/\n.e2e/\n",
+    ".gitignore": "node_modules/\n",
     "op-000-smoke.scenario.ts":
       platform === "velocity" ? proxySmokeScenario(pluginName) : smokeScenario(pluginName),
   };

@@ -41,10 +41,7 @@ npx paper-e2e run --only OP-001
 ```json
 {
   "minecraft": { "fromCatalog": "../gradle/libs.versions.toml#paper" },
-  "plugins": ["../build/libs/Hugs-*.jar"],
-  "dependencies": [{ "luckperms": "latest-stable" }, { "url": "...", "sha256": "..." }],
-  "reset": ["plugins/Hugs", "ops.json", "usercache.json"],
-  "scenarios": ["*.scenario.ts"]
+  "dependencies": ["luckperms", { "url": "...", "sha256": "..." }]
 }
 ```
 
@@ -82,7 +79,7 @@ Recommendation: **B**. Once the Renovate manager lives in the shared config, its
 ## Decision 2: where scenario authoring support lives
 
 - The harness exports `defineScenario` and the types as the package's public API (already shaped this way); `e2e/` needs only the package and TypeScript type-stripping (Node 24+), no build step.
-- `paper-e2e init` writes `e2e/` (config, `package.json`, an example scenario, a `.gitignore` for `.e2e/` and `build/e2e/`), so an agent starting from `TESTING.md` has a template instead of reading the harness source.
+- `paper-e2e init` writes `e2e/` (a minimal config, a `package.json` whose only dependency is the pinned package, a `tsconfig.json` extending the packaged base, an example scenario, a `.gitignore` for `node_modules/`; `.e2e/` ignores itself). Everything shared by repositories (defaults, TypeScript, tsconfig) ships in the package, so an agent starting from `TESTING.md` has a template instead of reading the harness source.
 - The existing skills change from "how to assemble the environment" to "how to write scenarios and read the report": the *environment* stage becomes one command.
 
 ## Decision 3: CI shape (pre-release, manual)

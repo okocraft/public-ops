@@ -95,6 +95,37 @@ describe("velocity configs", () => {
 });
 
 describe("loadConfig", () => {
+  it("defaults the jars and the data to reset from the build output", () => {
+    const dir = project({
+      "e2e/e2e.config.json": JSON.stringify({ minecraft: "26.3", dependencies: ["luckperms"] }),
+      "e2e/a.scenario.ts": "",
+      "build/libs/Plugin-1.0.jar": "",
+    });
+    const config = loadConfig(join(dir, "e2e/e2e.config.json"));
+    assert.deepEqual(config.plugins, [join(dir, "build/libs/Plugin-1.0.jar")]);
+    assert.deepEqual(config.reset, [
+      "plugins/Plugin",
+      "plugins/LuckPerms",
+      "ops.json",
+      "usercache.json",
+    ]);
+  });
+
+  it("adds the configured reset paths to the defaults, with lower-case names on Velocity", () => {
+    const dir = project({
+      "e2e/e2e.config.json": JSON.stringify({
+        platform: "velocity",
+        velocity: "4.3.1",
+        backend: { minecraft: "26.3" },
+        reset: ["extra"],
+      }),
+      "e2e/a.scenario.ts": "",
+      "build/libs/Plugin-1.0.jar": "",
+    });
+    const config = loadConfig(join(dir, "e2e/e2e.config.json"));
+    assert.deepEqual(config.reset, ["plugins/plugin", "extra"]);
+  });
+
   it("does not install the sources or javadoc jar of the plugin", () => {
     const dir = project({
       "e2e/e2e.config.json": JSON.stringify({

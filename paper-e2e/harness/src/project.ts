@@ -119,6 +119,17 @@ export interface PreparedServer {
   }[];
 }
 
+/** `<e2e dir>/.e2e`, which ignores itself in Git so that no repository needs a `.gitignore` entry. */
+function ensureWorkDir(dir: string): string {
+  const root = join(dir, ".e2e");
+  mkdirSync(root, { recursive: true });
+  const ignore = join(root, ".gitignore");
+  if (!existsSync(ignore)) {
+    writeFileSync(ignore, "*\n");
+  }
+  return root;
+}
+
 /**
  * Makes `<e2e dir>/.e2e/server` ready: the Paper build the project compiles against, the helper
  * plugin, ViaVersion/ViaBackwards when the bot library cannot speak the version, the declared
@@ -130,7 +141,7 @@ export async function prepareServer(
   refresh: boolean,
   control = false,
 ): Promise<PreparedServer> {
-  const root = join(config.dir, ".e2e");
+  const root = ensureWorkDir(config.dir);
   const serverDir = join(root, "server");
   const cache = join(root, "cache");
   const marker = join(serverDir, ".e2e-paper");
@@ -279,7 +290,7 @@ export async function prepareProxy(
   if (config.velocity === null) {
     throw new Error("platform velocity needs a velocity version.");
   }
-  const root = join(config.dir, ".e2e");
+  const root = ensureWorkDir(config.dir);
   const dir = join(root, "proxy");
   const cache = join(root, "cache");
   const marker = join(dir, ".e2e-velocity");
