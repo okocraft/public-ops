@@ -40,7 +40,7 @@ export interface AbsentSpec<O extends Record<string, unknown>> {
   /** How long to watch, and why that long. The harness waits; do not wait yourself. */
   readonly window: { readonly ms: number; readonly reason: string };
   /** Reads what was seen, after the window. */
-  observe(): O;
+  observe(): O | Promise<O>;
   /** The expectations on what was seen, named as in `t.check`. */
   expect(observed: O): Readonly<Record<string, boolean>>;
   readonly covers?: readonly string[];
@@ -110,7 +110,7 @@ export class ScenarioContext {
    */
   async checkAbsent<O extends Record<string, unknown>>(spec: AbsentSpec<O>): Promise<void> {
     await this.pause(spec.window.ms, spec.window.reason);
-    const observed = spec.observe();
+    const observed = await spec.observe();
     const expect = spec.expect(observed);
     const id = this.#idOf(spec.key);
     this.#pending.push({
