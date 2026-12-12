@@ -1,5 +1,6 @@
 import { JoinRefused, TestBot, type BotSpec } from "./bot.ts";
 import { parseHelperLine, toPosition, type HelperLine, type PlayerPosition } from "./helper-log.ts";
+import { LUCKPERMS_REPLY, permissionCommand, type PermissionValue } from "./permissions.ts";
 import { PaperServer, type PaperServerOptions } from "./paper.ts";
 import { sleep } from "./text.ts";
 
@@ -339,16 +340,26 @@ export class E2eEnv extends BotEnv {
   }
 
   /**
-   * Sets a permission through LuckPerms (declare `"dependencies": ["luckperms"]` in the config):
-   * `true`/`false` set the node, `unset` removes it. Returns the log lines LuckPerms printed.
+   * Sets a permission of one player through LuckPerms (declare `"dependencies": ["luckperms"]` in the
+   * config): `true`/`false` set the node, `unset` removes it. Resolves with the lines LuckPerms printed
+   * once it has answered. Test permissions with this, not with `op`.
    */
-  async permission(
-    name: string,
-    node: string,
-    value: "true" | "false" | "unset",
-  ): Promise<string[]> {
-    const action = value === "unset" ? `unset ${node}` : `set ${node} ${value}`;
-    return this.server.runUntil(`lp user ${name} permission ${action}`, /\[LP\]/, 3000, 150);
+  async permission(name: string, node: string, value: PermissionValue): Promise<string[]> {
+    return await this.#luckPerms(permissionCommand("lp", `user ${name}`, node, value));
+  }
+
+  /** Grants a permission node to every player (LuckPerms' default group); see {@link permission}. */
+  async grant(node: string): Promise<string[]> {
+    return await this.#luckPerms(permissionCommand("lp", "group default", node, "true"));
+  }
+
+  /** Takes a node away from the default group again, after {@link grant}. */
+  async revoke(node: string): Promise<string[]> {
+    return await this.#luckPerms(permissionCommand("lp", "group default", node, "unset"));
+  }
+
+  async #luckPerms(command: string): Promise<string[]> {
+    return await this.server.runUntil(command, LUCKPERMS_REPLY, 3000, 150);
   }
 
   /**

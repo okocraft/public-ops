@@ -1,6 +1,6 @@
 {
   "name": "@okocraft/paper-e2e",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Real-server end-to-end tests for Paper plugins: harness, helper plugin and CLI",
   "license": "Apache-2.0",
   "bin": {

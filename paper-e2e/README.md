@@ -172,7 +172,7 @@ What is available, by what you want to observe:
 | A player act | `bot.chat("/cmd")`, `bot.useEntity(id, { sneaking: true })`, `bot.dig(x, y, z)` (real `BlockBreakEvent`) |
 | The world | `env.gather(...names)` (players next to the first), `env.setBlock`, `env.fill`, `env.count("oak_leaves", from, to)`, `env.teleport`, `env.helper("e2espawn cow Bessie 0 -60 2")` |
 | Another plugin reacting | `env.helper("e2elisten <event class>")` (logs), `e2ecancel <event class>` (cancels it first) |
-| Permissions | `dependencies: ["luckperms"]`, `env.permission(player, node, "true" \| "false" \| "unset")` (Paper) or `lpv ...` on the proxy console |
+| Permissions | `dependencies: ["luckperms"]`; `env.permission(player, node, "true" \| "false" \| "unset")` for one player, `env.grant(node)` / `env.revoke(node)` for everyone (default group), on Paper and on the proxy. Awaited: they return once LuckPerms has answered. Never `op` |
 | Proxy state | `env.players()`, `env.serverOf(name)`, `env.waitForCommand(name)`, `env.execute(player, command)`, `env.backend(name)` |
 | A refused login | `await env.tryJoin("Bob")` returns `{ joined: false, reason }` |
 | Waiting | `env.act`, `env.settle`, `env.waitUntil(async () => ...)`, `server.runUntil(command, /pattern/)`, `bot.waitFor(...)`; `t.pause(ms, reason)` only for game time and "must not happen" windows, and then with a control |

@@ -1,6 +1,7 @@
 import { PaperServer, type PaperServerOptions } from "./paper.ts";
 import { BotEnv } from "./env.ts";
 import { parseHelperLine, type HelperLine } from "./helper-log.ts";
+import { LUCKPERMS_REPLY, permissionCommand, type PermissionValue } from "./permissions.ts";
 import { sleep } from "./text.ts";
 
 /** A player on the proxy, as `e2eplayers` reports it. */
@@ -184,9 +185,28 @@ export class ProxyEnv extends BotEnv {
     );
   }
 
-  /** Grants a permission node to every player (LuckPerms' default group; needs the dependency). */
-  grant(node: string): void {
-    this.proxy.command(`lpv group default permission set ${node} true`);
+  /**
+   * Sets a permission of one player through LuckPerms (declare `"dependencies": ["luckperms"]` in the
+   * config): `true`/`false` set the node, `unset` removes it. Resolves with the lines LuckPerms printed
+   * once it has answered. Test permissions with this, not with `op`. The proxy may need a moment to
+   * apply the change, so wait for the effect, not for a fixed time.
+   */
+  async permission(name: string, node: string, value: PermissionValue): Promise<string[]> {
+    return await this.#luckPerms(permissionCommand("lpv", `user ${name}`, node, value));
+  }
+
+  /** Grants a permission node to every player (LuckPerms' default group); see {@link permission}. */
+  async grant(node: string): Promise<string[]> {
+    return await this.#luckPerms(permissionCommand("lpv", "group default", node, "true"));
+  }
+
+  /** Takes a node away from the default group again, after {@link grant}. */
+  async revoke(node: string): Promise<string[]> {
+    return await this.#luckPerms(permissionCommand("lpv", "group default", node, "unset"));
+  }
+
+  async #luckPerms(command: string): Promise<string[]> {
+    return await this.proxy.runUntil(command, LUCKPERMS_REPLY, 3000, 150);
   }
 
   /**
