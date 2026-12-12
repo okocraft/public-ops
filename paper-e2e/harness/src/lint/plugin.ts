@@ -103,6 +103,10 @@ function scenarioDefinition(node: Node): Node | undefined {
     : undefined;
 }
 
+function isCheckCall(node: Node): boolean {
+  return isTCall(node, "check") || isTCall(node, "unverified") || isTCall(node, "checkAbsent");
+}
+
 function isTCall(node: Node, method: string): boolean {
   return (
     node.callee?.type === "MemberExpression" &&
@@ -123,7 +127,7 @@ const absentRules = {
       return {
         CallExpression(node: Node) {
           const isAbsent = isTCall(node, "checkAbsent");
-          if (!isAbsent && !isTCall(node, "check") && !isTCall(node, "unverified")) {
+          if (!isCheckCall(node)) {
             return;
           }
           const spec = node.arguments?.[0];

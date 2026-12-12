@@ -62,12 +62,17 @@ export async function check(config: ResolvedConfig, fix: boolean): Promise<numbe
       ...(fix ? ["--fix"] : []),
       ...files,
     ]),
-    (console.log("\n== types"), typecheck(config) === 0),
+    runTypes(config),
     await checkPlan(config),
   ];
   const ok = results.every(Boolean);
   console.log(ok ? "\nAll checks passed." : "\nSome checks failed.");
   return ok ? 0 : 1;
+}
+
+function runTypes(config: ResolvedConfig): boolean {
+  console.log("\n== types");
+  return typecheck(config) === 0;
 }
 
 /** Every plan item of an automated prefix has exactly one scenario. */

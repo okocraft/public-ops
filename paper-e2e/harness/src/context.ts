@@ -86,19 +86,15 @@ export class ScenarioContext {
 
   /** Records a check. Returns whether it passed. */
   check(spec: CheckSpec): boolean {
-    const names = Object.keys(spec.expect);
-    if (names.length === 0) {
-      throw new Error(`Check ${spec.key} expects nothing. List what a pass must show.`);
-    }
-    const failed = names.filter((name) => spec.expect[name] !== true);
-    const evidence = renderEvidence(spec.observed);
+    const result = verdict(spec.expect, spec.observed, spec.key);
+    const id = this.#idOf(spec.key);
     return this.#recorder.check(
-      this.#idOf(spec.key),
+      id,
       spec.title,
-      failed.length === 0,
-      failed.length === 0 ? evidence : `Not met: ${failed.join("; ")}. ${evidence}`,
+      result.passed,
+      result.evidence,
       spec.covers ?? this.#defaultCovers,
-      { ...this.#detail(), expected: names.join("; ") },
+      { ...this.#detail(), expected: result.expected },
     );
   }
 
@@ -140,19 +136,14 @@ export class ScenarioContext {
         );
         continue;
       }
-      const names = Object.keys(pending.expect);
-      if (names.length === 0) {
-        throw new Error(`Check ${pending.id} expects nothing. List what a pass must show.`);
-      }
-      const failed = names.filter((name) => pending.expect[name] !== true);
-      const evidence = `${renderEvidence(pending.observed)} control=${controlId}`;
+      const result = verdict(pending.expect, pending.observed, pending.id);
       this.#recorder.check(
         pending.id,
         pending.title,
-        failed.length === 0,
-        failed.length === 0 ? evidence : `Not met: ${failed.join("; ")}. ${evidence}`,
+        result.passed,
+        `${result.evidence} control=${controlId}`,
         pending.covers,
-        { ...pending.detail, expected: names.join("; ") },
+        { ...pending.detail, expected: result.expected },
       );
     }
     this.#pending.length = 0;
@@ -204,6 +195,25 @@ interface PendingAbsent {
   readonly expect: Readonly<Record<string, boolean>>;
   readonly covers: readonly string[];
   readonly detail: { executed?: string };
+}
+
+/** The verdict of named expectations: whether all hold, the evidence and the Expected column. */
+function verdict(
+  expect: Readonly<Record<string, boolean>>,
+  observed: Readonly<Record<string, unknown>>,
+  id: string,
+): { passed: boolean; evidence: string; expected: string } {
+  const names = Object.keys(expect);
+  if (names.length === 0) {
+    throw new Error(`Check ${id} expects nothing. List what a pass must show.`);
+  }
+  const failed = names.filter((name) => expect[name] !== true);
+  const evidence = renderEvidence(observed);
+  return {
+    passed: failed.length === 0,
+    evidence: failed.length === 0 ? evidence : `Not met: ${failed.join("; ")}. ${evidence}`,
+    expected: names.join("; "),
+  };
 }
 
 /** `name=value` pairs, values as JSON, in the order given. */

@@ -10,11 +10,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, join, resolve } from "node:path";
 import { chooseClientVersion } from "./bot.ts";
 import type { ResolvedConfig } from "./config.ts";
-import type { CheckResult } from "./recorder.ts";
+import type { CheckResult, Recorder } from "./recorder.ts";
 import {
   downloadHangarPlugin,
   downloadLuckPerms,
@@ -24,6 +23,7 @@ import {
   paperBuildId,
 } from "./download.ts";
 import { loadPlan } from "./plan.ts";
+import { PACKAGE_ROOT } from "./self-resolution.ts";
 import { runProxyScenarios } from "./proxy-runner.ts";
 import { runScenarios } from "./runner.ts";
 import type { AnyScenario, ProxyScenario, Scenario } from "./scenario.ts";
@@ -47,8 +47,6 @@ export interface RunOptions {
   readonly control?: boolean;
 }
 
-const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-
 /** The helper plugin jar shipped with this package (or the one `PAPER_E2E_HELPER_JAR` names). */
 export function helperJar(platform: "paper" | "velocity" = "paper"): string {
   const override = platform === "paper" ? "PAPER_E2E_HELPER_JAR" : "VELOCITY_E2E_HELPER_JAR";
@@ -71,12 +69,12 @@ function javaVersion(java: string): string {
   return `${result.stderr}${result.stdout}`.split("\n")[0]?.trim() || "unknown";
 }
 
-function tryRun(file: string, args: string[], cwd?: string): string {
+function tryRun(file: string, args: string[], cwd: string): string {
   try {
     return execFileSync(file, args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
-      ...(cwd === undefined ? {} : { cwd }),
+      cwd,
     }).trim();
   } catch {
     return "unknown";
@@ -401,6 +399,37 @@ export function exitCode(results: readonly CheckResult[], control: boolean): num
   return vacuous.length > 0 ? 1 : 0;
 }
 
+/** The first lines of a report: the control banner, then where the code came from. */
+function reportHead(config: ResolvedConfig, control: boolean | undefined): string[] {
+  const commit = tryRun("git", ["rev-parse", "HEAD"], config.dir);
+  const dirty =
+    tryRun("git", ["status", "--porcelain"], config.dir) !== "" ? " (uncommitted changes)" : "";
+  return [
+    ...(control === true
+      ? [
+          "**CONTROL RUN: the plugin under test is not installed.** Checks of the plugin's behavior are expected to FAIL here; that shows they can.",
+          "",
+        ]
+      : []),
+    `- Commit: ${commit}${dirty}`,
+  ];
+}
+
+/** `  - role: name (sha256 …)` lines of the jars a run installed. */
+function jarLines(installed: readonly { role: string; name: string; sha256: string }[]): string[] {
+  return installed.map((jar) => `  - ${jar.role}: ${jar.name} (sha256 ${jar.sha256.slice(0, 12)})`);
+}
+
+/** Writes `report.md` and `results.json`, prints the report, and returns the exit code. */
+function writeReport(out: string, header: string, recorder: Recorder, control: boolean): number {
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "report.md"), `${header}\n${recorder.toMarkdown()}\n`);
+  writeFileSync(join(out, "results.json"), JSON.stringify(recorder.results, null, 2));
+  console.log(`${header}\n${recorder.toMarkdown()}`);
+  console.log(`Report: ${join(out, "report.md")}`);
+  return exitCode(recorder.results, control);
+}
+
 /** Runs the project's scenarios and writes `report.md` and `results.json`. Returns the exit code. */
 export async function runProject(config: ResolvedConfig, options: RunOptions): Promise<number> {
   if (config.platform === "velocity") {
@@ -409,13 +438,7 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
   ensureCache(join(config.dir, ".e2e"), config.minecraft, options.refresh);
   const prepared = await prepareServer(config, options.refresh, options.control ?? false);
   const all = await loadPlatformScenarios(config);
-  const unknown = options.only.filter((id) => !all.some((s) => s.id === id));
-  const selected = options.only.length === 0 ? all : all.filter((s) => options.only.includes(s.id));
-  if (unknown.length > 0 || selected.length === 0) {
-    throw new Error(
-      `No scenario matches --only ${unknown.join(", ")}. Known: ${all.map((s) => s.id).join(", ")}`,
-    );
-  }
+  const selected = select(all, options.only);
 
   const out = resolve(options.out ?? join(config.dir, ".e2e", "report"));
   const recorder = await runScenarios(selected as Scenario[], {
@@ -432,32 +455,16 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
     plan: loadPlan(config.plan),
   });
 
-  const commit = tryRun("git", ["rev-parse", "HEAD"], config.dir);
-  const dirty =
-    tryRun("git", ["status", "--porcelain"], config.dir) !== "" ? " (uncommitted changes)" : "";
   const header = [
-    ...(options.control === true
-      ? [
-          "**CONTROL RUN: the plugin under test is not installed.** Checks of the plugin's behavior are expected to FAIL here; that shows they can.",
-          "",
-        ]
-      : []),
-    `- Commit: ${commit}${dirty}`,
+    ...reportHead(config, options.control),
     `- Paper: ${config.minecraft} build ${prepared.paperBuild}`,
     `- Java: ${javaVersion(options.java)}`,
     `- Client protocol: ${prepared.clientVersion}${prepared.needsTranslation ? " (translated by ViaVersion/ViaBackwards: client-side display may differ from a native client)" : " (native)"}`,
     "- Installed jars:",
-    ...prepared.installed.map(
-      (jar) => `  - ${jar.role}: ${jar.name} (sha256 ${jar.sha256.slice(0, 12)})`,
-    ),
+    ...jarLines(prepared.installed),
     "",
   ].join("\n");
-  mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "report.md"), `${header}\n${recorder.toMarkdown()}\n`);
-  writeFileSync(join(out, "results.json"), JSON.stringify(recorder.results, null, 2));
-  console.log(`${header}\n${recorder.toMarkdown()}`);
-  console.log(`Report: ${join(out, "report.md")}`);
-  return exitCode(recorder.results, options.control === true);
+  return writeReport(out, header, recorder, options.control === true);
 }
 
 async function loadPlatformScenarios(config: ResolvedConfig): Promise<AnyScenario[]> {
@@ -513,31 +520,15 @@ async function runProxyProject(config: ResolvedConfig, options: RunOptions): Pro
     logDir: join(out, "logs"),
     plan: loadPlan(config.plan),
   });
-  const commit = tryRun("git", ["rev-parse", "HEAD"], config.dir);
-  const dirty =
-    tryRun("git", ["status", "--porcelain"], config.dir) !== "" ? " (uncommitted changes)" : "";
   const header = [
-    ...(options.control === true
-      ? [
-          "**CONTROL RUN: the plugin under test is not installed.** Checks of the plugin's behavior are expected to FAIL here; that shows they can.",
-          "",
-        ]
-      : []),
-    `- Commit: ${commit}${dirty}`,
+    ...reportHead(config, options.control),
     `- Velocity: ${config.velocity ?? "unknown"} build ${proxy.velocityBuild}`,
     `- Backend servers: Paper ${config.minecraft} build ${backend.paperBuild} (plain, without the plugin under test)`,
     `- Java: ${javaVersion(options.java)}`,
     `- Client protocol: ${backend.clientVersion}${backend.needsTranslation ? " (the backends run ViaVersion/ViaBackwards: client-side display may differ from a native client)" : " (native)"}`,
     "- Installed jars (proxy):",
-    ...proxy.installed.map(
-      (jar) => `  - ${jar.role}: ${jar.name} (sha256 ${jar.sha256.slice(0, 12)})`,
-    ),
+    ...jarLines(proxy.installed),
     "",
   ].join("\n");
-  mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "report.md"), `${header}\n${recorder.toMarkdown()}\n`);
-  writeFileSync(join(out, "results.json"), JSON.stringify(recorder.results, null, 2));
-  console.log(`${header}\n${recorder.toMarkdown()}`);
-  console.log(`Report: ${join(out, "report.md")}`);
-  return exitCode(recorder.results, options.control === true);
+  return writeReport(out, header, recorder, options.control === true);
 }
