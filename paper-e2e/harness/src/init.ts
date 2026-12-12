@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { pluginNameOfJar } from "./config.ts";
 import { PACKAGE_ROOT } from "./self-resolution.ts";
@@ -85,7 +92,30 @@ export function init(options: InitOptions): string[] {
       written.push(relative(options.root, target));
     }
   }
+  const plan = join(options.root, "TESTING.md");
+  if (existsSync(plan) && !/^###\s+OP-000\b/m.test(readFileSync(plan, "utf8"))) {
+    // The linter requires every scenario to be an item of the plan: the smoke scenario is OP-000.
+    appendFileSync(plan, planItem(pluginName, platform));
+    written.push(`${relative(options.root, plan)} (added OP-000)`);
+  }
   return written;
+}
+
+function planItem(pluginName: string, platform: "paper" | "velocity"): string {
+  const joins = platform === "velocity" ? "joins through the proxy" : "can join";
+  return `
+### OP-000: ${pluginName} ${platform === "velocity" ? "loads" : "enables"} and a player ${joins}
+
+Purpose:
+Verify that the plugin ${platform === "velocity" ? "loads" : "enables"} on the current runtime and that a player ${joins}.
+
+Pass criteria:
+- The server log shows ${pluginName} ${platform === "velocity" ? "loaded" : "enabled"} once.
+- No error appears in the server log.
+
+Covers:
+- (list the platform dependency points this exercises)
+`;
 }
 
 function smokeScenario(pluginName: string): string {

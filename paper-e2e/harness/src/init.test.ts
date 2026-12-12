@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -47,6 +47,17 @@ describe("init", () => {
     assert.equal(config.platform, "velocity");
     assert.equal(config.velocity, "4.3.1");
     assert.equal(config.minecraft, "26.3");
+  });
+
+  it("adds the smoke scenario to an existing plan, once", () => {
+    const root = repository('[versions]\npaper = "26.3.build.273-stable"\n');
+    writeFileSync(join(root, "TESTING.md"), "### CB-001: A behavior\n");
+    const written = init({ root, dir: "e2e" });
+    assert.ok(written.some((file) => file.startsWith("TESTING.md")));
+    assert.match(readFileSync(join(root, "TESTING.md"), "utf8"), /^### OP-000: Hugs enables/m);
+    rmSync(join(root, "e2e"), { recursive: true });
+    init({ root, dir: "e2e" });
+    assert.equal(readFileSync(join(root, "TESTING.md"), "utf8").match(/### OP-000/g)?.length, 1);
   });
 
   it("never overwrites a file", () => {
