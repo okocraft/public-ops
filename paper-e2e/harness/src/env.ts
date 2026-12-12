@@ -351,13 +351,19 @@ export class E2eEnv extends BotEnv {
     return this.server.runUntil(`lp user ${name} permission ${action}`, /\[LP\]/, 3000, 150);
   }
 
-  /** Counts the blocks of `material` (for example `oak_leaves`) in a cuboid of the first world. */
+  /**
+   * Counts the blocks of `material` (for example `oak_leaves`) in a cuboid of the first world, or
+   * of `world` (its name, for example `world_nether`). The cuboid may hold at most 1,000,000 blocks.
+   */
   async count(
     material: string,
     from: readonly [number, number, number],
     to: readonly [number, number, number],
+    world?: string,
   ): Promise<number> {
-    const lines = await this.helper(`e2ecount ${material} ${from.join(" ")} ${to.join(" ")}`);
+    const lines = await this.helper(
+      `e2ecount ${material} ${from.join(" ")} ${to.join(" ")}${world === undefined ? "" : ` ${world}`}`,
+    );
     const line = lines.find((l) => l.tag === "COUNT");
     if (line === undefined) {
       throw new Error(`e2ecount ${material} answered ${JSON.stringify(lines)}`);

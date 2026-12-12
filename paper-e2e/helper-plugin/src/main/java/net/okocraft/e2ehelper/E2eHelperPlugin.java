@@ -109,6 +109,9 @@ public final class E2eHelperPlugin extends JavaPlugin {
         out("SOUND", "player=" + player + " key=" + key);
     }
 
+    /** The largest cuboid {@code e2ecount} scans: the scan runs on the server thread. */
+    private static final long MAX_COUNT_VOLUME = 1_000_000L;
+
     /** Counts the blocks of one material in a cuboid: {@code e2ecount <material> <x1> <y1> <z1> <x2> <y2> <z2> [world]}. */
     private void count(String[] a) {
         Material material = Material.valueOf(a[0].toUpperCase(Locale.ROOT));
@@ -120,6 +123,11 @@ public final class E2eHelperPlugin extends JavaPlugin {
         int[] c = new int[6];
         for (int i = 0; i < 6; i++) {
             c[i] = Integer.parseInt(a[i + 1]);
+        }
+        long volume = (Math.abs((long) c[0] - c[3]) + 1) * (Math.abs((long) c[1] - c[4]) + 1) * (Math.abs((long) c[2] - c[5]) + 1);
+        if (volume > MAX_COUNT_VOLUME) {
+            out("ERROR", "command=e2ecount message=too_large volume=" + volume + " max=" + MAX_COUNT_VOLUME);
+            return;
         }
         int total = 0;
         for (int x = Math.min(c[0], c[3]); x <= Math.max(c[0], c[3]); x++) {

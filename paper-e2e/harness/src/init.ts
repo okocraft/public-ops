@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { pluginNameOfJar } from "./config.ts";
+import { ConfigError, pluginNameOfJar } from "./config.ts";
 import { PACKAGE_ROOT } from "./self-resolution.ts";
 
 export function packageVersion(): string {
@@ -41,18 +41,18 @@ export function init(options: InitOptions): { written: string[]; planItem: strin
   const catalog = join(options.root, "gradle", "libs.versions.toml");
   const catalogText = existsSync(catalog) ? readFileSync(catalog, "utf8") : "";
   if (platform === "paper" && options.minecraft === undefined && !/^paper\s*=/m.test(catalogText)) {
-    throw new Error(
+    throw new ConfigError(
       "No `paper` version in gradle/libs.versions.toml. Pass --minecraft <version> (for example 26.3).",
     );
   }
   if (platform === "velocity") {
     if (options.backendMinecraft === undefined) {
-      throw new Error(
+      throw new ConfigError(
         "A velocity project needs the Paper version of its backends: pass --backend-minecraft <version> (for example 26.3).",
       );
     }
     if (!/^velocity\s*=/m.test(catalogText)) {
-      throw new Error("No `velocity` version in gradle/libs.versions.toml.");
+      throw new ConfigError("No `velocity` version in gradle/libs.versions.toml.");
     }
   }
   const libs = join(options.root, "build", "libs");

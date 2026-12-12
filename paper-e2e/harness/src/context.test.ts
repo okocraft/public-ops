@@ -51,6 +51,16 @@ describe("ScenarioContext.check", () => {
     assert.equal(recorder.results[1]?.executed, undefined);
   });
 
+  it("does not nest steps", async () => {
+    const { t } = context();
+    await assert.rejects(
+      t.step("outer", async () => {
+        await t.step("inner", async () => {});
+      }),
+      /steps do not nest/,
+    );
+  });
+
   it("rejects an empty expectation, a bad key and a repeated key", () => {
     const { t } = context();
     assert.throws(

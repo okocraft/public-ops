@@ -73,6 +73,9 @@ export class ScenarioContext {
    * column for every check made inside. A step that throws aborts the scenario.
    */
   async step(title: string, body: () => Promise<void>): Promise<void> {
+    if (this.#step !== undefined) {
+      throw new Error(`The step "${title}" is inside the step "${this.#step}": steps do not nest.`);
+    }
     this.#step = title;
     try {
       await body();

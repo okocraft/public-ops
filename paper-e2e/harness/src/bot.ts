@@ -124,7 +124,6 @@ export interface ParticleEvent {
   readonly z: number;
 }
 
-/** A real Minecraft protocol client that records what the server sends. */
 /** What a bot received; see {@link TestBot.received}. It serializes as plain data for evidence. */
 export interface ReceivedSummary {
   readonly messages: string[];
@@ -142,6 +141,7 @@ function countBy(values: readonly string[]): Map<string, number> {
   return counts;
 }
 
+/** A real Minecraft protocol client that records what the server sends. */
 export class TestBot {
   readonly username: string;
   readonly messages: ReceivedMessage[] = [];
@@ -343,14 +343,21 @@ export class TestBot {
     if (block === null) {
       throw new Error(`${this.username} does not see the block at ${x} ${y} ${z}.`);
     }
-    await Promise.race([
-      this.raw.dig(block, true),
-      sleep(timeoutMs).then(() => {
-        throw new Error(
-          `${this.username} did not finish breaking ${block.name} at ${x} ${y} ${z}.`,
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        // Stop digging, or the bot would still be mid-dig when the scenario goes on.
+        this.raw.stopDigging();
+        reject(
+          new Error(`${this.username} did not finish breaking ${block.name} at ${x} ${y} ${z}.`),
         );
-      }),
-    ]);
+      }, timeoutMs);
+    });
+    try {
+      await Promise.race([this.raw.dig(block, true), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Polls until `predicate` holds or `timeoutMs` passes. Returns whether it held. */

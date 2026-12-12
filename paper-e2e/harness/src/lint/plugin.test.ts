@@ -59,6 +59,7 @@ interface Case {
   /** A source that must fail with `message`, on this rule alone. */
   readonly bad: string;
   readonly message: RegExp;
+  /** The file name of the bad source (default `op-001.scenario.ts`); the good one always uses that. */
   readonly file?: string;
 }
 
@@ -74,6 +75,13 @@ const cases: readonly Case[] = [
     good: scenario(CHECK),
     bad: scenario(CHECK),
     file: "other.scenario.ts",
+    message: /must be named op-001\.scenario\.ts/,
+  },
+  {
+    rule: "scenario-id",
+    good: scenario(CHECK),
+    bad: scenario(CHECK),
+    file: "op-001-extra.ts",
     message: /must be named op-001\.scenario\.ts/,
   },
   {
@@ -215,7 +223,7 @@ describe("the paper-e2e lint rules (the compiled plugin)", () => {
   for (const [index, c] of cases.entries()) {
     it(`${c.rule} #${index}: accepts the good source and rejects the bad one`, () => {
       const file = c.file ?? "op-001.scenario.ts";
-      const good = lint(c.rule, file === "other.scenario.ts" ? "op-001.scenario.ts" : file, c.good);
+      const good = lint(c.rule, "op-001.scenario.ts", c.good);
       assert.equal(good.status, 0, good.output);
       const bad = lint(c.rule, file, c.bad);
       assert.notEqual(bad.status, 0, "the bad source passed");

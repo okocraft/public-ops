@@ -32,8 +32,6 @@ function repository(
 ): string {
   const root = mkdtempSync(join(tmpdir(), "e2e-check-"));
   mkdirSync(join(root, "e2e"));
-  mkdirSync(join(root, "build", "libs"), { recursive: true });
-  writeFileSync(join(root, "build", "libs", "Plugin-1.0.jar"), "");
   writeFileSync(join(root, "TESTING.md"), plan);
   writeFileSync(
     join(root, "e2e", "e2e.config.json"),
@@ -52,7 +50,7 @@ function check(root: string, ...args: string[]): { status: number | null; output
 }
 
 describe("paper-e2e check", () => {
-  it("passes a clean repository, and runs all four steps", () => {
+  it("passes a clean repository before the plugin is built, and runs all four steps", () => {
     const { status, output } = check(repository(CLEAN));
     assert.equal(status, 0, output);
     for (const step of ["== format", "== lint", "== types", "== plan", "All checks passed."]) {

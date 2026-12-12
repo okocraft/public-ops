@@ -114,10 +114,13 @@ async function main(): Promise<number> {
     return 0;
   }
   if (command === "typecheck") {
-    return typecheck(loadConfig(values.config ?? defaultConfigFile()));
+    return typecheck(loadConfig(values.config ?? defaultConfigFile(), { jars: false }));
   }
   if (command === "check") {
-    return await check(loadConfig(values.config ?? defaultConfigFile()), values.fix);
+    return await check(
+      loadConfig(values.config ?? defaultConfigFile(), { jars: false }),
+      values.fix,
+    );
   }
   if (command === "run") {
     const configFile = values.config ?? defaultConfigFile();

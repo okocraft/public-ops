@@ -106,6 +106,18 @@ describe("parseConfig paperE2e", () => {
   });
 });
 
+describe("loadConfig without jars", () => {
+  it("does not need the plugin to be built", () => {
+    const dir = project({
+      "e2e/e2e.config.json": JSON.stringify({ minecraft: "26.3" }),
+      "e2e/a.scenario.ts": "",
+    });
+    const config = loadConfig(join(dir, "e2e/e2e.config.json"), { jars: false });
+    assert.deepEqual(config.plugins, []);
+    assert.throws(() => loadConfig(join(dir, "e2e/e2e.config.json")), /No plugin jar/);
+  });
+});
+
 describe("loadConfig", () => {
   it("defaults the jars and the data to reset from the build output", () => {
     const dir = project({

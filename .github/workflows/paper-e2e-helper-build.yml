@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  paper:
+  build:
     uses: okocraft/workflows/.github/workflows/gradle.yml@v1
     with:
       java-version: '25'

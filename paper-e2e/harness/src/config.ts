@@ -253,7 +253,11 @@ function expand(patterns: readonly string[], dir: string, what: string, skip?: R
 }
 
 /** Loads and resolves `e2e.config.json`: versions, jar files and scenario files become concrete. */
-export function loadConfig(file: string): ResolvedConfig {
+export function loadConfig(
+  file: string,
+  /** `jars: false` skips the plugin jars: the static checks run before the plugin is built. */
+  options: { jars?: boolean } = {},
+): ResolvedConfig {
   const path = resolve(file);
   if (!existsSync(path)) {
     fail(`${path} does not exist. Run "paper-e2e init" to create it.`);
@@ -281,7 +285,10 @@ export function loadConfig(file: string): ResolvedConfig {
     velocity = fromCatalog(raw.velocity as string | { readonly fromCatalog: string });
     version = { minecraft: raw.backend?.minecraft ?? "", build: null };
   }
-  const plugins = expand(raw.plugins ?? ["../build/libs/*.jar"], dir, "plugin jar", NOT_A_PLUGIN);
+  const plugins =
+    options.jars === false
+      ? []
+      : expand(raw.plugins ?? ["../build/libs/*.jar"], dir, "plugin jar", NOT_A_PLUGIN);
   const dependencies = raw.dependencies ?? [];
   return {
     dir,

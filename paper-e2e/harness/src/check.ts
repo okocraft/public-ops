@@ -81,12 +81,10 @@ async function checkPlan(config: ResolvedConfig): Promise<boolean> {
   const owners = new Map<string, string[]>();
   for (const file of config.scenarios) {
     const loaded = (await import(pathToFileURL(file).href)) as {
-      default?: { id?: string } | readonly { id?: string }[];
+      default?: { id?: string };
     };
-    for (const definition of [loaded.default ?? []].flat()) {
-      const id = definition.id ?? "?";
-      owners.set(id, [...(owners.get(id) ?? []), file]);
-    }
+    const id = loaded.default?.id ?? "?";
+    owners.set(id, [...(owners.get(id) ?? []), file]);
   }
   const problems = planProblems(plan, owners, config.automate, config.plan);
   for (const problem of problems) {

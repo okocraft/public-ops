@@ -243,7 +243,10 @@ const rules = {
           }
           const file = basename(context.filename);
           const stem = id.toLowerCase();
-          if (file !== `${stem}.scenario.ts` && !file.startsWith(`${stem}-`)) {
+          if (
+            file !== `${stem}.scenario.ts` &&
+            !(file.startsWith(`${stem}-`) && file.endsWith(".scenario.ts"))
+          ) {
             context.report({
               node: idProperty as Node,
               message: `The file of scenario ${id} must be named ${stem}.scenario.ts (or ${stem}-<slug>.scenario.ts), not ${file}.`,

@@ -259,9 +259,12 @@ async function loadScenarios(files: readonly string[]): Promise<AnyScenario[]> {
     if (loaded.default === undefined) {
       throw new Error(`${file} has no default export. Use: export default scenario({ ... })`);
     }
-    scenarios.push(
-      ...(Array.isArray(loaded.default) ? loaded.default : [loaded.default as Scenario]),
-    );
+    if (Array.isArray(loaded.default)) {
+      throw new Error(
+        `${file} exports an array: one scenario per file, named after its plan item.`,
+      );
+    }
+    scenarios.push(loaded.default as Scenario);
   }
   const seen = new Set<string>();
   for (const scenario of scenarios) {
