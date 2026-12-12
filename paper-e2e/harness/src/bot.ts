@@ -231,6 +231,15 @@ export class TestBot {
     return this.messages.length + this.packets.length;
   }
 
+  /** The entity id of another player as this bot sees them (the target of `useEntity`). */
+  entityIdOf(name: string): number {
+    const id = this.raw.players[name]?.entity?.id;
+    if (id === undefined) {
+      throw new Error(`${this.username} cannot see ${name}. Are they close enough?`);
+    }
+    return id;
+  }
+
   /** The underlying mineflayer bot, for interactions the wrapper does not cover. */
   get raw(): Bot {
     if (this.#bot === null) {

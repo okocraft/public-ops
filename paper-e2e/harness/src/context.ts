@@ -18,6 +18,34 @@ export interface CheckSpec {
   readonly covers?: readonly string[];
 }
 
+/** A control that lives in another scenario of the plan (`{ scenario: "BT-001", key: "decay" }`). */
+export interface ExternalControl {
+  readonly scenario: string;
+  readonly key: string;
+}
+
+/**
+ * A check that something did NOT happen. Silence only proves something when the way of observing
+ * it is known to work, so it names a control (a check that must have passed), has a stated
+ * observation window, and is recorded as UNVERIFIED when its control did not pass.
+ */
+export interface AbsentSpec<O extends Record<string, unknown>> {
+  readonly key: string;
+  readonly title: string;
+  /**
+   * The `key` of a check of this scenario that shows the observation works (the same effect
+   * happening when it should). When the control is in another scenario, name it and say why.
+   */
+  readonly control: string | ExternalControl;
+  /** How long to watch, and why that long. The harness waits; do not wait yourself. */
+  readonly window: { readonly ms: number; readonly reason: string };
+  /** Reads what was seen, after the window. */
+  observe(): O;
+  /** The expectations on what was seen, named as in `t.check`. */
+  expect(observed: O): Readonly<Record<string, boolean>>;
+  readonly covers?: readonly string[];
+}
+
 export interface UnverifiedSpec {
   readonly key: string;
   readonly title: string;
@@ -35,6 +63,7 @@ export class ScenarioContext {
   readonly #id: string;
   readonly #keys = new Set<string>();
   #step: string | undefined;
+  readonly #pending: PendingAbsent[] = [];
 
   readonly #defaultCovers: readonly string[];
 
@@ -75,6 +104,67 @@ export class ScenarioContext {
     );
   }
 
+  /**
+   * Watches for `window.ms`, reads what was seen, and checks that it is as expected. The result is
+   * recorded when the scenario finishes: it is UNVERIFIED when the control check did not pass.
+   */
+  async checkAbsent<O extends Record<string, unknown>>(spec: AbsentSpec<O>): Promise<void> {
+    await this.pause(spec.window.ms, spec.window.reason);
+    const observed = spec.observe();
+    const expect = spec.expect(observed);
+    const id = this.#idOf(spec.key);
+    this.#pending.push({
+      id,
+      title: spec.title,
+      control: spec.control,
+      observed,
+      expect,
+      covers: spec.covers ?? this.#defaultCovers,
+      detail: this.#detail(),
+    });
+  }
+
+  /** Records the checks that depend on later ones. Called by the runner after `run`. */
+  finish(): void {
+    for (const pending of this.#pending) {
+      const external = typeof pending.control !== "string";
+      const controlId = external
+        ? `${pending.control.scenario}:${pending.control.key}`
+        : `${this.#id}:${pending.control}`;
+      const control = external
+        ? undefined
+        : this.#recorder.results.find((result) => result.id === controlId);
+      if (!external && control === undefined) {
+        throw new Error(`${pending.id} names the control ${controlId}, which was never recorded.`);
+      }
+      if (control !== undefined && control.status !== "PASS") {
+        this.#recorder.unverified(
+          pending.id,
+          pending.title,
+          `The control ${controlId} is ${control.status}, so not seeing it proves nothing. ${renderEvidence(pending.observed)}`,
+          pending.covers,
+          pending.detail,
+        );
+        continue;
+      }
+      const names = Object.keys(pending.expect);
+      if (names.length === 0) {
+        throw new Error(`Check ${pending.id} expects nothing. List what a pass must show.`);
+      }
+      const failed = names.filter((name) => pending.expect[name] !== true);
+      const evidence = `${renderEvidence(pending.observed)} control=${controlId}`;
+      this.#recorder.check(
+        pending.id,
+        pending.title,
+        failed.length === 0,
+        failed.length === 0 ? evidence : `Not met: ${failed.join("; ")}. ${evidence}`,
+        pending.covers,
+        { ...pending.detail, expected: names.join("; ") },
+      );
+    }
+    this.#pending.length = 0;
+  }
+
   /** Records a check that could not be run (never a pass). */
   unverified(spec: UnverifiedSpec): void {
     this.#recorder.unverified(
@@ -111,6 +201,16 @@ export class ScenarioContext {
     this.#keys.add(key);
     return `${this.#id}:${key}`;
   }
+}
+
+interface PendingAbsent {
+  readonly id: string;
+  readonly title: string;
+  readonly control: string | ExternalControl;
+  readonly observed: Readonly<Record<string, unknown>>;
+  readonly expect: Readonly<Record<string, boolean>>;
+  readonly covers: readonly string[];
+  readonly detail: { executed?: string };
 }
 
 /** `name=value` pairs, values as JSON, in the order given. */

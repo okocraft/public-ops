@@ -14,6 +14,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chooseClientVersion } from "./bot.ts";
 import type { ResolvedConfig } from "./config.ts";
+import type { CheckResult } from "./recorder.ts";
 import {
   downloadHangarPlugin,
   downloadLuckPerms,
@@ -363,6 +364,39 @@ async function getVelocityBuild(version: string): Promise<number | null> {
   }
 }
 
+/**
+ * The scenarios in which nothing failed. In a control run (the plugin under test is not installed)
+ * a scenario whose checks all pass proves nothing about the plugin. A crash does not count as a
+ * failing check.
+ */
+export function vacuousScenarios(results: readonly CheckResult[]): string[] {
+  const failing = new Set(
+    results.filter((r) => r.status === "FAIL" && !r.id.endsWith(":crash")).map(scenarioOf),
+  );
+  return [...new Set(results.map(scenarioOf))].filter((id) => !failing.has(id));
+}
+
+function scenarioOf(result: CheckResult): string {
+  return result.id.split(":")[0] ?? result.id;
+}
+
+/**
+ * The exit code of a run. A normal run fails when a check fails. A control run succeeds when every
+ * scenario has a check that failed without the plugin, because that shows the scenario can fail.
+ */
+export function exitCode(results: readonly CheckResult[], control: boolean): number {
+  if (!control) {
+    return results.some((r) => r.status === "FAIL") ? 1 : 0;
+  }
+  const vacuous = vacuousScenarios(results);
+  if (vacuous.length > 0) {
+    console.error(
+      `Control run: nothing failed without the plugin in ${vacuous.join(", ")}. A scenario that passes without the plugin proves nothing: make a check depend on the plugin's behavior.`,
+    );
+  }
+  return vacuous.length > 0 ? 1 : 0;
+}
+
 /** Runs the project's scenarios and writes `report.md` and `results.json`. Returns the exit code. */
 export async function runProject(config: ResolvedConfig, options: RunOptions): Promise<number> {
   if (config.platform === "velocity") {
@@ -419,7 +453,7 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
   writeFileSync(join(out, "results.json"), JSON.stringify(recorder.results, null, 2));
   console.log(`${header}\n${recorder.toMarkdown()}`);
   console.log(`Report: ${join(out, "report.md")}`);
-  return recorder.summary().FAIL > 0 ? 1 : 0;
+  return exitCode(recorder.results, options.control === true);
 }
 
 async function loadPlatformScenarios(config: ResolvedConfig): Promise<AnyScenario[]> {
@@ -501,5 +535,5 @@ async function runProxyProject(config: ResolvedConfig, options: RunOptions): Pro
   writeFileSync(join(out, "results.json"), JSON.stringify(recorder.results, null, 2));
   console.log(`${header}\n${recorder.toMarkdown()}`);
   console.log(`Report: ${join(out, "report.md")}`);
-  return recorder.summary().FAIL > 0 ? 1 : 0;
+  return exitCode(recorder.results, options.control === true);
 }

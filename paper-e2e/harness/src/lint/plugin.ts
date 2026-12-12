@@ -16,6 +16,7 @@ interface Context {
 const HARNESS_ASYNC = new Set([
   "step",
   "pause",
+  "checkAbsent",
   "act",
   "settle",
   "waitUntil",
@@ -82,7 +83,121 @@ function isTCall(node: Node, method: string): boolean {
   );
 }
 
+/**
+ * The way a "must not happen" check is made: through `t.checkAbsent`, with a control of this
+ * scenario that exists, and a window whose length is a named constant.
+ */
+const absentRules = {
+  "absent-control": {
+    create(context: Context) {
+      const keys = new Set<string>();
+      const controls: { key: string; node: Node }[] = [];
+      return {
+        CallExpression(node: Node) {
+          const isAbsent = isTCall(node, "checkAbsent");
+          if (!isAbsent && !isTCall(node, "check") && !isTCall(node, "unverified")) {
+            return;
+          }
+          const spec = node.arguments?.[0];
+          if (spec?.type !== "ObjectExpression") {
+            return;
+          }
+          const key = stringLiteral(propertyNamed(spec, "key")?.value);
+          if (key !== undefined) {
+            keys.add(key);
+          }
+          if (!isAbsent) {
+            return;
+          }
+          const control = propertyNamed(spec, "control")?.value;
+          const controlKey = stringLiteral(control);
+          if (controlKey !== undefined) {
+            controls.push({ key: controlKey, node: control as Node });
+          } else if (control?.type !== "ObjectExpression") {
+            context.report({
+              node: spec,
+              message:
+                "`control` must be the key of a check of this scenario (a string literal), or { scenario, key } for a control in another scenario.",
+            });
+          }
+          const window = propertyNamed(spec, "window")?.value;
+          if (
+            window?.type !== "ObjectExpression" ||
+            stringLiteral(propertyNamed(window, "reason")?.value) === undefined
+          ) {
+            context.report({
+              node: spec,
+              message:
+                "`window` must be { ms, reason }: how long to watch, and why that long (a string literal).",
+            });
+          }
+        },
+        "Program:exit"() {
+          for (const control of controls) {
+            if (!keys.has(control.key)) {
+              context.report({
+                node: control.node,
+                message: `The control "${control.key}" is not a check of this file. Add the positive check that shows the observation works.`,
+              });
+            }
+          }
+        },
+      };
+    },
+  },
+};
+
+/** Waits are named: a duration is a constant with a meaning, not a number in a call. */
+const durationRules = {
+  "named-duration": {
+    create(context: Context) {
+      const flag = (node: Node | undefined): void => {
+        if (node?.type === "Literal" && typeof node.value === "number") {
+          context.report({
+            node,
+            message:
+              "Name this duration as a constant (what it is waiting for, and where the number comes from).",
+          });
+        }
+      };
+      return {
+        CallExpression(node: Node) {
+          const method =
+            node.callee?.type === "MemberExpression" ? node.callee.property?.name : undefined;
+          if (method === "pause") {
+            flag(node.arguments?.[0]);
+          } else if (method === "waitUntil" || method === "waitFor") {
+            flag(node.arguments?.[1]);
+          }
+        },
+        Property(node: Node) {
+          if (!node.computed && (node.key?.name === "ms" || node.key?.name === "timeoutMs")) {
+            flag(node.value);
+          }
+        },
+      };
+    },
+  },
+
+  /** An error that is swallowed turns a failed scenario into a passing one. */
+  "no-try-catch": {
+    create(context: Context) {
+      return {
+        TryStatement(node: Node) {
+          context.report({
+            node,
+            message:
+              "Do not catch errors in a scenario: a throw is an abort, not something to continue from.",
+          });
+        },
+      };
+    },
+  },
+};
+
 const rules = {
+  ...absentRules,
+  ...durationRules,
   /** The scenario file's name is its id; the id is an item of the plan. */
   "scenario-id": {
     create(context: Context) {
@@ -195,7 +310,11 @@ const rules = {
       const keys = new Set<string>();
       return {
         CallExpression(node: Node) {
-          if (!isTCall(node, "check") && !isTCall(node, "unverified")) {
+          if (
+            !isTCall(node, "check") &&
+            !isTCall(node, "unverified") &&
+            !isTCall(node, "checkAbsent")
+          ) {
             return;
           }
           const spec = node.arguments?.[0];

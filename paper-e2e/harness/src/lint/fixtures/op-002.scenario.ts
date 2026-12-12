@@ -7,6 +7,17 @@ export default scenario({
     env.settle();
     await sleep(500);
     const errors = env.server.errors();
+    try {
+      await t.pause(500, "x");
+    } catch {}
+    await t.checkAbsent({
+      key: "quiet",
+      title: "x",
+      control: "missing-control",
+      window: { ms: 1000, reason: "r" },
+      observe: () => ({ a: 1 }),
+      expect: () => ({ "nothing": true }),
+    });
     t.check({
       key: "op-009-reply",
       title: "x",

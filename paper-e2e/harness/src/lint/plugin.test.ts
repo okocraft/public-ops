@@ -56,6 +56,9 @@ describe("the scenario lint rules", () => {
       /must not repeat the scenario id/,
       /`expect` must be an object literal/,
       /ZZ-999 is not an item/,
+      /Name this duration as a constant/,
+      /Do not catch errors/,
+      /The control "missing-control" is not a check of this file/,
     ]) {
       assert.match(output, expected);
     }

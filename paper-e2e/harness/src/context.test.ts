@@ -83,3 +83,50 @@ describe("renderEvidence", () => {
     assert.equal(renderEvidence({ b: [1], a: "x" }), 'b=[1] a="x"');
   });
 });
+
+const absent = (control: string | { scenario: string; key: string }) => ({
+  key: "quiet",
+  title: "Nothing arrives",
+  control,
+  window: { ms: 1, reason: "a hug would arrive within this" },
+  observe: () => ({ received: 0 }),
+  expect: (o: { received: number }) => ({ "nothing was received": o.received === 0 }),
+});
+
+describe("ScenarioContext.checkAbsent", () => {
+  it("records the result once the control passed", async () => {
+    const { recorder, t } = context();
+    await t.checkAbsent(absent("positive"));
+    t.check({ key: "positive", title: "t", observed: { x: 1 }, expect: { y: true } });
+    t.finish();
+    const quiet = recorder.results.find((r) => r.id === "OP-001:quiet");
+    assert.equal(quiet?.status, "PASS");
+    assert.match(quiet?.evidence ?? "", /control=OP-001:positive/);
+  });
+
+  it("is UNVERIFIED when the control did not pass", async () => {
+    const { recorder, t } = context();
+    await t.checkAbsent(absent("positive"));
+    t.check({ key: "positive", title: "t", observed: { x: 1 }, expect: { y: false } });
+    t.finish();
+    assert.equal(recorder.results.find((r) => r.id === "OP-001:quiet")?.status, "UNVERIFIED");
+  });
+
+  it("fails when the observation contradicts the expectation", async () => {
+    const { recorder, t } = context();
+    await t.checkAbsent({ ...absent("positive"), observe: () => ({ received: 2 }) });
+    t.check({ key: "positive", title: "t", observed: { x: 1 }, expect: { y: true } });
+    t.finish();
+    assert.equal(recorder.results.find((r) => r.id === "OP-001:quiet")?.status, "FAIL");
+  });
+
+  it("rejects a control that was never recorded, and accepts one in another scenario", async () => {
+    const a = context();
+    await a.t.checkAbsent(absent("missing"));
+    assert.throws(() => a.t.finish(), /never recorded/);
+    const b = context();
+    await b.t.checkAbsent(absent({ scenario: "BT-001", key: "decay" }));
+    b.t.finish();
+    assert.match(b.recorder.results[0]?.evidence ?? "", /control=BT-001:decay/);
+  });
+});

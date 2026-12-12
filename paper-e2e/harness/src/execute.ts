@@ -28,6 +28,7 @@ export async function execute<E extends BotEnv>(
   try {
     await scenario.setup?.(env);
     await scenario.run(env, t);
+    t.finish();
   } catch (error) {
     recordCrash(recorder, scenario, error);
     return;

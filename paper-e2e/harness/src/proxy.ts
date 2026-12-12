@@ -167,6 +167,20 @@ export class ProxyEnv extends BotEnv {
     return found;
   }
 
+  /** Waits until the player is on the backend (default 15 s); returns whether they got there. */
+  async waitForServer(name: string, backend: string, timeoutMs = 15_000): Promise<boolean> {
+    return await this.waitUntil(
+      async () => (await this.serverOf(name, 500)) === backend,
+      timeoutMs,
+      500,
+    );
+  }
+
+  /** Grants a permission node to every player (LuckPerms' default group; needs the dependency). */
+  grant(node: string): void {
+    this.proxy.command(`lpv group default permission set ${node} true`);
+  }
+
   /**
    * Waits until the proxy has a command registered (and returns whether it does). Plugins may
    * register their commands some time after the proxy started, so wait for the command before the

@@ -13,7 +13,10 @@
     "paper-e2e/await-harness": "error",
     "paper-e2e/check-shape": "error",
     "paper-e2e/no-manual-error-scan": "error",
-    "paper-e2e/no-json-evidence": "error"
+    "paper-e2e/no-json-evidence": "error",
+    "paper-e2e/absent-control": "error",
+    "paper-e2e/named-duration": "error",
+    "paper-e2e/no-try-catch": "error"
   },
   "overrides": [
     {

@@ -88,7 +88,7 @@ paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <v>] [--back
 
 - `--only <id>` re-runs just that scenario after a fix.
 - `--parallel <n>` runs n scenarios at once, each on its own copy of the server and its own ports; use at most one worker per CPU core (a Paper server takes 1 GB, a proxy scenario starts one Paper per backend).
-- `--control` installs **without** the plugin under test. Its checks are expected to FAIL; that is the evidence that they can. The report says so at the top. Run it once per new scenario (see the guideline).
+- `--control` installs **without** the plugin under test. Its checks are expected to FAIL; that is the evidence that they can. The report says so at the top. The exit code is 0 only when every scenario has a check that failed (a scenario that passes without the plugin proves nothing); the shared workflow runs it after the normal run.
 - The report (`.e2e/report/report.md`, `results.json`, one console log per scenario and server) records the commit, the Paper/Velocity builds, the Java version, the client protocol and the SHA-256 of every installed jar.
 - Behind an HTTP proxy set `NODE_USE_ENV_PROXY=1`.
 
@@ -138,6 +138,7 @@ export default scenario({
 - **`t.step`** names the action. The title is the "Executed" column of the checks made inside it.
 - **Waiting.** `env.act` (clear, act, wait for `until`, settle) and `env.settle` collect what the game sends; `env.waitUntil` waits for what must happen. `t.pause(ms, reason)` is the one deliberate wait: a cooldown, or the window of a "must not happen" check (pair those with a positive control). Importing `sleep` is a lint error.
 - **Every scenario gets a `<id>:server-errors` check**: no `ERROR`/`FATAL` from the moment the bots joined (the proxy and all backends on Velocity). Errors a scenario causes on purpose go in `expectedErrors: [{ pattern, because }]`.
+- **`t.checkAbsent`** is the one way to check that something did *not* happen. It names a `control` (the `key` of a check of this scenario that shows the observation works, or `{ scenario, key }` when the control lives in another scenario), a `window` (`{ ms, reason }`: the harness waits, you do not), what to `observe` after the window and what to `expect` of it. When the control did not pass, the result is `UNVERIFIED`, not `PASS`.
 - `setup(env)` (optional) arranges after the bots joined; a throw there aborts the scenario.
 
 A proxy scenario uses `proxyScenario` with `backends: ["hub", "game"]` (the first one is where players join), `files` (written under the proxy directory) and `setupCommands`; `env` is a `ProxyEnv`.
@@ -150,6 +151,9 @@ Runs, always all four: the formatter (`oxfmt`, config shipped in the package), t
 | --- | --- |
 | `scenario-id` | an `id` that is not a plan item, or a file not named after it |
 | `scenario-export` | a file that does not `export default scenario({ ... })` |
+| `absent-control` | a `checkAbsent` whose `control` is not a check of the file, or without `window: { ms, reason }` |
+| `named-duration` | a number in `t.pause`, `waitUntil`/`waitFor` timeouts, `ms` or `timeoutMs`: name the constant |
+| `no-try-catch` | catching an error in a scenario file |
 | `no-sleep` | `sleep` / `setTimeout` (use `act`, `settle`, `waitUntil`, `t.pause`) |
 | `await-harness` | a harness call that returns a promise and is not awaited |
 | `check-shape` | non-literal or non-kebab `key`/`title`, a key that repeats the id or another key, an `expect` that is not named conditions, a `covers` entry that is not in the plan |
