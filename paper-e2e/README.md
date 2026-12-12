@@ -43,7 +43,7 @@ Paper plugin:
 
 ```json
 {
-  "paperE2e": "0.2.0",
+  "paperE2e": "0.3.0",
   "minecraft": { "fromCatalog": "../gradle/libs.versions.toml#paper" },
   "dependencies": ["luckperms"]
 }
@@ -55,7 +55,7 @@ Velocity plugin:
 
 ```json
 {
-  "paperE2e": "0.2.0",
+  "paperE2e": "0.3.0",
   "platform": "velocity",
   "velocity": { "fromCatalog": "../gradle/libs.versions.toml#velocity" },
   "backend": { "minecraft": "26.3" },
