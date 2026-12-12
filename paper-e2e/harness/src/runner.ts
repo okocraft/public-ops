@@ -5,6 +5,7 @@ import type { Plan } from "./plan.ts";
 import { execute, recordCrash } from "./execute.ts";
 import { Recorder, type CheckResult } from "./recorder.ts";
 import type { Scenario } from "./scenario.ts";
+import { portsFor } from "./ports.ts";
 import { cdsReadArgs, createSlot, removeSlot, warmUp } from "./slots.ts";
 import { DEFAULT_JVM_ARGS } from "./paper.ts";
 
@@ -17,8 +18,8 @@ export interface RunOptions {
   readonly logDir?: string;
   /** Number of scenarios that run at the same time, each on its own server (default 1). */
   readonly parallel?: number;
-  /** Port of the first worker; worker `n` uses `basePort + n` (default 25565). */
-  readonly basePort?: number;
+  /** Port of the first worker; worker `n` uses `basePort + n`. Without it (and without `env.port`), every scenario gets a free port. */
+  readonly basePort?: number | undefined;
   /** Prepare a class-data-sharing archive once to shorten every server start (default true). */
   readonly cds?: boolean;
   /** The test plan: its `Covers:` lines are the default `covers` of a scenario's checks. */
@@ -38,7 +39,7 @@ export async function runScenarios(
 ): Promise<Recorder> {
   const serverDir = resolve(options.env.server.dir);
   const parallel = Math.max(1, Math.min(options.parallel ?? 1, scenarios.length));
-  const basePort = options.basePort ?? options.env.port ?? 25565;
+  const basePort = options.basePort ?? options.env.port;
 
   let cdsArgs: string[] = [];
   if (options.cds ?? true) {
@@ -55,16 +56,20 @@ export async function runScenarios(
   let next = 0;
   const worker = async (index: number): Promise<void> => {
     const dir = parallel > 1 ? createSlot(serverDir, index) : serverDir;
-    const env: E2eEnvOptions = {
-      ...options.env,
-      port: basePort + index,
-      server: { ...options.env.server, dir, jar, jvmArgs },
-    };
     try {
       for (let current = next++; current < scenarios.length; current = next++) {
         const scenario = scenarios[current];
         if (scenario !== undefined) {
           options.onScenario?.(scenario);
+          const { main: port } = await portsFor(
+            basePort === undefined ? undefined : basePort + index,
+            0,
+          );
+          const env: E2eEnvOptions = {
+            ...options.env,
+            port,
+            server: { ...options.env.server, dir, jar, jvmArgs },
+          };
           results[current] = await runOne(scenario, env, options.logDir, options.plan ?? null);
         }
       }

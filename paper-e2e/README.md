@@ -88,6 +88,7 @@ paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <v>] [--back
 
 - `--only <id>` re-runs just that scenario after a fix.
 - `--parallel <n>` runs n scenarios at once, each on its own copy of the server and its own ports; use at most one worker per CPU core (a Paper server takes 1 GB, a proxy scenario starts one Paper per backend).
+- Every scenario gets free ports from the operating system, so runs of several repositories (or several worktrees) on one machine never clash. `--base-port <port>` fixes the port of the first server instead (worker `n` uses `port + n`; a proxy worker uses `port + 10 * n`).
 - `--control` installs **without** the plugin under test. Its checks are expected to FAIL; that is the evidence that they can. The report says so at the top. The exit code is 0 only when every scenario has a check that failed (a scenario that passes without the plugin proves nothing); the shared workflow runs it after the normal run.
 - The report (`.e2e/report/report.md`, `results.json`, one console log per scenario and server) records the commit, the Paper/Velocity builds, the Java version, the client protocol and the SHA-256 of every installed jar.
 - Behind an HTTP proxy set `NODE_USE_ENV_PROXY=1`.

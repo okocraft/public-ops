@@ -11,7 +11,7 @@ export interface E2eEnvOptions {
   readonly resetPaths?: readonly string[];
   /** Packet names (regular expression) recorded for bots that do not set their own `recordPackets`. */
   readonly recordPackets?: RegExp;
-  /** Port of this server and its bots (default 25565). Parallel workers use different ports. */
+  /** Port of this server and its bots. The runners always set it (a free port); 25565 applies only to an environment built by hand. */
   readonly port?: number;
 }
 

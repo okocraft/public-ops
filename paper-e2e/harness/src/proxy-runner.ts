@@ -6,6 +6,7 @@ import { Recorder, type CheckResult } from "./recorder.ts";
 import type { ProxyScenario } from "./scenario.ts";
 import { ProxyEnv } from "./proxy.ts";
 import { DEFAULT_JVM_ARGS } from "./paper.ts";
+import { portsFor } from "./ports.ts";
 import { cdsReadArgs, createSlot, removeSlot, slotDir, warmUp } from "./slots.ts";
 
 export interface ProxyRunOptions {
@@ -18,8 +19,11 @@ export interface ProxyRunOptions {
   readonly resetPaths?: readonly string[];
   readonly recordPackets?: RegExp;
   readonly parallel?: number;
-  /** Port of the first proxy; a worker uses `basePort + 10 * worker` for the proxy and the next ports for its backends. */
-  readonly basePort?: number;
+  /**
+   * Port of the first proxy; a worker uses `basePort + 10 * worker` for the proxy and the next ports for
+   * its backends. Without it, every scenario gets free ports.
+   */
+  readonly basePort?: number | undefined;
   readonly cds?: boolean;
   readonly logDir?: string;
   readonly plan?: Plan | null;
@@ -34,7 +38,7 @@ export async function runProxyScenarios(
   options: ProxyRunOptions,
 ): Promise<Recorder> {
   const parallel = Math.max(1, Math.min(options.parallel ?? 1, scenarios.length));
-  const basePort = options.basePort ?? 25565;
+  const { basePort } = options;
   let cdsArgs: string[] = [];
   if (options.cds ?? true) {
     await warmUp(options.backendDir, options.java);
@@ -53,7 +57,7 @@ export async function runProxyScenarios(
         if (scenario !== undefined) {
           results[current] = await runOne(scenario, options, {
             proxyDir,
-            port: basePort + index * 10,
+            basePort: basePort === undefined ? undefined : basePort + index * 10,
             slotBase: index * 10,
             jvmArgs,
           });
@@ -74,13 +78,19 @@ export async function runProxyScenarios(
 async function runOne(
   scenario: ProxyScenario,
   options: ProxyRunOptions,
-  worker: { proxyDir: string; port: number; slotBase: number; jvmArgs: readonly string[] },
+  worker: {
+    proxyDir: string;
+    basePort: number | undefined;
+    slotBase: number;
+    jvmArgs: readonly string[];
+  },
 ): Promise<readonly CheckResult[]> {
   const recorder = new Recorder();
   const names = scenario.backends ?? ["lobby"];
+  const ports = await portsFor(worker.basePort, names.length);
   const backends = names.map((name, k) => ({
     name,
-    port: worker.port + 1 + k,
+    port: ports.others[k] ?? failNoPort(name),
     slot: worker.slotBase + k,
     dir: createSlot(options.backendDir, worker.slotBase + k),
   }));
@@ -96,7 +106,7 @@ async function runOne(
         jvmArgs: worker.jvmArgs,
       },
     })),
-    port: worker.port,
+    port: ports.main,
     clientVersion: options.clientVersion,
     ...(options.resetPaths === undefined ? {} : { resetPaths: options.resetPaths }),
     ...(options.recordPackets === undefined ? {} : { recordPackets: options.recordPackets }),
@@ -131,4 +141,8 @@ function archive(dir: string, logDir: string | undefined, id: string, name: stri
   }
   mkdirSync(logDir, { recursive: true });
   copyFileSync(source, join(logDir, `${id.replaceAll(/[^\w.-]/g, "_")}.${name}.log`));
+}
+
+function failNoPort(name: string): never {
+  throw new Error(`No port was assigned to the backend ${name}.`);
 }
