@@ -97,6 +97,7 @@ describe("velocity configs", () => {
 describe("parseConfig paperE2e", () => {
   it("accepts a version and rejects anything else", () => {
     assert.equal(parseConfig({ minecraft: "26.3", paperE2e: "0.2.0" }).paperE2e, "0.2.0");
+    assert.equal(parseConfig({ minecraft: "26.3", paperE2e: "0.4.0-rc.1" }).paperE2e, "0.4.0-rc.1");
     assert.throws(() => parseConfig({ minecraft: "26.3", paperE2e: "latest" }), /paperE2e/);
     assert.throws(
       () => parseConfig({ minecraft: "26.3", paperE2e: "0.2.0; rm -rf /" }),

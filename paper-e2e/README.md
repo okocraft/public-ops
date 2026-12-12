@@ -35,7 +35,7 @@ What makes a repository need nothing else:
 - The package ships `npm-shrinkwrap.json`, so its dependency tree is the same on every `npx` call.
 - `.e2e/` (the server, the cache and the report) ignores itself in Git.
 
-`run` does everything: resolves the versions, downloads and caches Paper (SHA-256 verified; the build the project compiles against), installs the helper plugin, ViaVersion/ViaBackwards when the bot library cannot speak the version, the dependencies and your jars, runs each scenario on a fresh server and writes the report. It exits with 1 when a check fails.
+`run` does everything: resolves the versions, downloads and caches Paper (SHA-256 verified; the build the project compiles against), installs the helper plugin, ViaVersion/ViaBackwards when the bot library cannot speak the version, the dependencies and your jars, runs each scenario on a fresh server and writes the report. It exits with 1 when a check fails or is `UNVERIFIED` (nobody saw it: decide it, do not skip it).
 
 ### `e2e/e2e.config.json`
 
@@ -138,7 +138,7 @@ export default scenario({
 - **`t.step`** names the action. The title is the "Executed" column of the checks made inside it.
 - **Waiting.** `env.act` (clear, act, wait for `until`, settle) and `env.settle` collect what the game sends; `env.waitUntil` waits for what must happen. `t.pause(ms, reason)` is the one deliberate wait: a cooldown, or the window of a "must not happen" check (pair those with a positive control). Importing `sleep` is a lint error.
 - **Every scenario gets a `<id>:server-errors` check**: no `ERROR`/`FATAL` from the moment the bots joined (the proxy and all backends on Velocity). Errors a scenario causes on purpose go in `expectedErrors: [{ pattern, because }]`.
-- **`t.checkAbsent`** is the one way to check that something did *not* happen. It names a `control` (the `key` of a check of this scenario that shows the observation works, or `{ scenario, key }` when the control lives in another scenario), a `window` (`{ ms, reason }`: the harness waits, you do not), what to `observe` after the window and what to `expect` of it. When the control did not pass, the result is `UNVERIFIED`, not `PASS`.
+- **`t.checkAbsent`** is the one way to check that something did *not* happen. It names a `control` (the `key` of a check of this scenario that shows the observation works; a scenario that has no way to show it needs one added), a `window` (`{ ms, reason }`: the harness waits, you do not), what to `observe` after the window and what to `expect` of it. When the control did not pass, the result is `UNVERIFIED`, not `PASS`.
 - `setup(env)` (optional) arranges after the bots joined; a throw there aborts the scenario.
 
 A proxy scenario uses `proxyScenario` with `backends: ["hub", "game"]` (the first one is where players join), `files` (written under the proxy directory) and `setupCommands`; `env` is a `ProxyEnv`.

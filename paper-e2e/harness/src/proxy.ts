@@ -31,6 +31,14 @@ export function velocityConfig(
   port: number,
   backends: readonly { name: string; port: number }[],
 ): string {
+  for (const { name } of backends) {
+    // The names are bare TOML keys of [servers], and `try` is the list beside them.
+    if (!/^[A-Za-z0-9_-]+$/.test(name) || name === "try") {
+      throw new Error(
+        `Backend name "${name}" must consist of letters, digits, "_" and "-", and not be "try".`,
+      );
+    }
+  }
   return [
     'config-version = "2.7"',
     `bind = "127.0.0.1:${port}"`,

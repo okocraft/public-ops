@@ -41,13 +41,18 @@ const HARNESS_ASYNC = new Set([
   "tryJoin",
   "learnSound",
   "setBlock",
-  "fill",
   "inWorld",
   "serverOf",
   "waitForCommand",
   "dig",
   "position",
   "players",
+  "count",
+  "permission",
+  "execute",
+  "waitForServer",
+  "join",
+  "quit",
 ]);
 
 const plans = new Map<string, Plan | null>();
@@ -136,11 +141,11 @@ const absentRules = {
           const controlKey = stringLiteral(control);
           if (controlKey !== undefined) {
             controls.push({ key: controlKey, node: control as Node });
-          } else if (control?.type !== "ObjectExpression") {
+          } else {
             context.report({
               node: spec,
               message:
-                "`control` must be the key of a check of this scenario (a string literal), or { scenario, key } for a control in another scenario.",
+                "`control` must be the key of a check of this scenario, as a string literal.",
             });
           }
           const window = valueOf(spec, "window");
@@ -319,7 +324,9 @@ const rules = {
         "ExpressionStatement > CallExpression"(node: Node) {
           const method =
             node.callee?.type === "MemberExpression" ? node.callee.property?.name : undefined;
-          if (method !== undefined && HARNESS_ASYNC.has(method)) {
+          // `fill` is also Array#fill: only the environment's is asynchronous.
+          const isEnvFill = method === "fill" && node.callee?.object?.name === "env";
+          if (method !== undefined && (HARNESS_ASYNC.has(method) || isEnvFill)) {
             context.report({ node, message: `\`${method}\` returns a promise: \`await\` it.` });
           }
         },

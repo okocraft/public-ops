@@ -1,4 +1,5 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
+import { pluginDataName } from "./jar.ts";
 import { dirname, isAbsolute, resolve } from "node:path";
 
 /** A plugin the scenarios need besides the one under test. */
@@ -98,7 +99,7 @@ export function parseConfig(json: unknown): RawConfig {
   const paperE2e = object["paperE2e"];
   if (
     paperE2e !== undefined &&
-    (typeof paperE2e !== "string" || !/^\d+\.\d+\.\d+$/.test(paperE2e))
+    (typeof paperE2e !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(paperE2e))
   ) {
     fail(`"paperE2e" must be a version such as "0.2.0".`);
   }
@@ -223,7 +224,9 @@ function defaultReset(
   jars: readonly string[],
   dependencies: readonly DependencySpec[],
 ): string[] {
-  const names = jars.flatMap((jar) => pluginNameOfJar(jar) ?? []);
+  // The data folder is named by the plugin, not by its jar: read the descriptor, and only guess
+  // from the file name when the jar does not say.
+  const names = jars.flatMap((jar) => pluginDataName(jar, platform) ?? pluginNameOfJar(jar) ?? []);
   if (dependencies.includes("luckperms")) {
     names.push("LuckPerms");
   }

@@ -174,6 +174,18 @@ const cases: readonly Case[] = [
     message: /Name this duration as a constant/,
   },
   {
+    rule: "await-harness",
+    good: scenario(`await env.waitForServer("Alice", "hub");\n${CHECK}`),
+    bad: scenario(`env.waitForServer("Alice", "hub");\n${CHECK}`),
+    message: /`waitForServer` returns a promise/,
+  },
+  {
+    rule: "await-harness",
+    good: scenario(`const filled = [0].fill(1);\n[0].fill(2);\n${CHECK}`),
+    bad: scenario(`env.fill([0, 0, 0], [1, 1, 1], "minecraft:stone");\n${CHECK}`),
+    message: /`fill` returns a promise/,
+  },
+  {
     rule: "no-try-catch",
     good: scenario(CHECK),
     bad: scenario(`try {\n await env.settle();\n} catch {}\n${CHECK}`),

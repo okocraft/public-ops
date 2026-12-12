@@ -18,12 +18,6 @@ export interface CheckSpec {
   readonly covers?: readonly string[];
 }
 
-/** A control that lives in another scenario of the plan (`{ scenario: "BT-001", key: "decay" }`). */
-export interface ExternalControl {
-  readonly scenario: string;
-  readonly key: string;
-}
-
 /**
  * A check that something did NOT happen. Silence only proves something when the way of observing
  * it is known to work, so it names a control (a check that must have passed), has a stated
@@ -34,9 +28,10 @@ export interface AbsentSpec<O extends Record<string, unknown>> {
   readonly title: string;
   /**
    * The `key` of a check of this scenario that shows the observation works (the same effect
-   * happening when it should). When the control is in another scenario, name it and say why.
+   * happening when it should). A control in another scenario cannot be judged here: put one in
+   * this scenario.
    */
-  readonly control: string | ExternalControl;
+  readonly control: string;
   /** How long to watch, and why that long. The harness waits; do not wait yourself. */
   readonly window: { readonly ms: number; readonly reason: string };
   /** Reads what was seen, after the window. */
@@ -127,17 +122,12 @@ export class ScenarioContext {
   /** Records the checks that depend on later ones. Called by the runner after `run`. */
   finish(): void {
     for (const pending of this.#pending) {
-      const external = typeof pending.control !== "string";
-      const controlId = external
-        ? `${pending.control.scenario}:${pending.control.key}`
-        : `${this.#id}:${pending.control}`;
-      const control = external
-        ? undefined
-        : this.#recorder.results.find((result) => result.id === controlId);
-      if (!external && control === undefined) {
+      const controlId = `${this.#id}:${pending.control}`;
+      const control = this.#recorder.results.find((result) => result.id === controlId);
+      if (control === undefined) {
         throw new Error(`${pending.id} names the control ${controlId}, which was never recorded.`);
       }
-      if (control !== undefined && control.status !== "PASS") {
+      if (control.status !== "PASS") {
         this.#recorder.unverified(
           pending.id,
           pending.title,
@@ -206,7 +196,7 @@ export class ScenarioContext {
 interface PendingAbsent {
   readonly id: string;
   readonly title: string;
-  readonly control: string | ExternalControl;
+  readonly control: string;
   readonly observed: Readonly<Record<string, unknown>>;
   readonly expect: Readonly<Record<string, boolean>>;
   readonly covers: readonly string[];

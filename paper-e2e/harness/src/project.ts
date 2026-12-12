@@ -381,12 +381,13 @@ function scenarioOf(result: CheckResult): string {
 }
 
 /**
- * The exit code of a run. A normal run fails when a check fails. A control run succeeds when every
+ * The exit code of a run. A normal run fails when a check fails or is UNVERIFIED. A control run succeeds when every
  * scenario has a check that failed without the plugin, because that shows the scenario can fail.
  */
 export function exitCode(results: readonly CheckResult[], control: boolean): number {
   if (!control) {
-    return results.some((r) => r.status === "FAIL") ? 1 : 0;
+    // An UNVERIFIED result is something nobody saw: it fails the run so that it is decided, not skipped.
+    return results.some((r) => r.status !== "PASS") ? 1 : 0;
   }
   const vacuous = vacuousScenarios(results);
   if (vacuous.length > 0) {

@@ -41,6 +41,13 @@ function javaExecutable(): string {
     : "java";
 }
 
+function platformOf(value: string): "paper" | "velocity" {
+  if (value !== "paper" && value !== "velocity") {
+    throw new ConfigError(`--platform must be "paper" or "velocity", got "${value}".`);
+  }
+  return value;
+}
+
 function positiveInteger(value: string, option: string): number {
   const number = Number(value);
   if (!Number.isInteger(number) || number < 1) {
@@ -83,16 +90,21 @@ async function main(): Promise<number> {
   });
   const [command] = positionals;
   if (command === "init") {
-    const written = init({
+    const { written, planItem } = init({
       root: process.cwd(),
       dir: values.dir,
       ...(values.minecraft === undefined ? {} : { minecraft: values.minecraft }),
       ...(values["plugin-name"] === undefined ? {} : { pluginName: values["plugin-name"] }),
-      platform: values.platform === "velocity" ? "velocity" : "paper",
+      platform: platformOf(values.platform),
       ...(values["backend-minecraft"] === undefined
         ? {}
         : { backendMinecraft: values["backend-minecraft"] }),
     });
+    if (planItem !== null) {
+      console.log(
+        `\nAdd this plan item to TESTING.md (the linter requires every scenario to be a plan item), and the Covers: it exercises:\n${planItem}`,
+      );
+    }
     console.log(
       written.length === 0
         ? "Nothing to write: the files exist."

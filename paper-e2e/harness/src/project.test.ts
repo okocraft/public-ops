@@ -12,8 +12,9 @@ const result = (id: string, status: CheckResult["status"]): CheckResult => ({
 });
 
 describe("exitCode", () => {
-  it("fails a normal run on a FAIL", () => {
+  it("fails a normal run on a FAIL or an UNVERIFIED", () => {
     assert.equal(exitCode([result("A:x", "PASS"), result("A:y", "FAIL")], false), 1);
+    assert.equal(exitCode([result("A:x", "PASS"), result("A:y", "UNVERIFIED")], false), 1);
     assert.equal(exitCode([result("A:x", "PASS")], false), 0);
   });
 

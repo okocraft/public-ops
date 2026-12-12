@@ -24,3 +24,12 @@ describe("velocityConfig", () => {
     assert.match(config, /\[advanced\]\nlogin-ratelimit = 0/);
   });
 });
+
+describe("velocityConfig backend names", () => {
+  it("rejects names that are not bare TOML keys, and try", () => {
+    for (const name of ["game.1", "my game", "try", ""]) {
+      assert.throws(() => velocityConfig(25565, [{ name, port: 25566 }]), /Backend name/);
+    }
+    assert.doesNotThrow(() => velocityConfig(25565, [{ name: "hub-2_a", port: 25566 }]));
+  });
+});

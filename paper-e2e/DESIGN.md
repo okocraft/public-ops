@@ -1,6 +1,6 @@
 # Paper E2E: one entry point for agents and releases (design draft)
 
-Status: implemented as a first version (0.x) in the pull request that stacks on this one, and tried on four plugins (Hugs, FastLeafDecay for Paper; VelocityCommandAliases, ServerConnector for Velocity). Delivery option B (a tarball attached to a GitHub Release) is what the implementation uses. This document keeps the reasoning; [README.md](README.md) is the reference for how to use it.
+Status: implemented as a first version (0.x) in this package, and tried on four plugins (Hugs, FastLeafDecay for Paper; VelocityCommandAliases, ServerConnector for Velocity). Delivery option B (a tarball attached to a GitHub Release) is what the implementation uses. This document keeps the reasoning; [README.md](README.md) is the reference for how to use it.
 
 ## Decisions already made
 

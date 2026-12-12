@@ -1,11 +1,4 @@
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { pluginNameOfJar } from "./config.ts";
 import { PACKAGE_ROOT } from "./self-resolution.ts";
@@ -38,8 +31,11 @@ export interface InitOptions {
 
 export { pluginNameOfJar };
 
-/** Writes the E2E folder of a repository. Existing files are never overwritten. Returns what it wrote. */
-export function init(options: InitOptions): string[] {
+/**
+ * Writes the E2E folder of a repository. Existing files are never overwritten. Returns what it
+ * wrote, and the plan item that has to be added to TESTING.md when it has no `OP-000`.
+ */
+export function init(options: InitOptions): { written: string[]; planItem: string | null } {
   const dir = resolve(options.root, options.dir);
   const platform = options.platform ?? "paper";
   const catalog = join(options.root, "gradle", "libs.versions.toml");
@@ -93,14 +89,14 @@ export function init(options: InitOptions): string[] {
     }
   }
   const plan = join(options.root, "TESTING.md");
-  if (existsSync(plan) && !/^###\s+OP-000\b/m.test(readFileSync(plan, "utf8"))) {
-    // The linter requires every scenario to be an item of the plan: the smoke scenario is OP-000.
-    appendFileSync(plan, planItem(pluginName, platform));
-    written.push(`${relative(options.root, plan)} (added OP-000)`);
-  }
-  return written;
+  const needsPlanItem = !existsSync(plan) || !/^###\s+OP-000\b/m.test(readFileSync(plan, "utf8"));
+  return { written, planItem: needsPlanItem ? planItem(pluginName, platform) : null };
 }
 
+/**
+ * The plan item of the smoke scenario. `init` never edits TESTING.md: the linter requires every
+ * scenario to be an item of the plan, so the person (or agent) adds this one, with its `Covers:`.
+ */
 function planItem(pluginName: string, platform: "paper" | "velocity"): string {
   const joins = platform === "velocity" ? "joins through the proxy" : "can join";
   return `
@@ -113,8 +109,6 @@ Pass criteria:
 - The server log shows ${pluginName} ${platform === "velocity" ? "loaded" : "enabled"} once.
 - No error appears in the server log.
 
-Covers:
-- (list the platform dependency points this exercises)
 `;
 }
 

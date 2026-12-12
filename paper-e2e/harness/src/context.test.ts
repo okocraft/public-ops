@@ -84,7 +84,7 @@ describe("renderEvidence", () => {
   });
 });
 
-const absent = (control: string | { scenario: string; key: string }) => ({
+const absent = (control: string) => ({
   key: "quiet",
   title: "Nothing arrives",
   control,
@@ -120,13 +120,9 @@ describe("ScenarioContext.checkAbsent", () => {
     assert.equal(recorder.results.find((r) => r.id === "OP-001:quiet")?.status, "FAIL");
   });
 
-  it("rejects a control that was never recorded, and accepts one in another scenario", async () => {
-    const a = context();
-    await a.t.checkAbsent(absent("missing"));
-    assert.throws(() => a.t.finish(), /never recorded/);
-    const b = context();
-    await b.t.checkAbsent(absent({ scenario: "BT-001", key: "decay" }));
-    b.t.finish();
-    assert.match(b.recorder.results[0]?.evidence ?? "", /control=BT-001:decay/);
+  it("rejects a control that was never recorded", async () => {
+    const { t } = context();
+    await t.checkAbsent(absent("missing"));
+    assert.throws(() => t.finish(), /never recorded/);
   });
 });
