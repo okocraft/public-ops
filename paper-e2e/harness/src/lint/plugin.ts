@@ -3,9 +3,21 @@
 import { basename } from "node:path";
 import { loadPlan, type Plan } from "../plan.ts";
 
+/** The part of an ESTree node that the rules read; every field is optional because the node type decides. */
 interface Node {
   type: string;
-  [key: string]: any;
+  value?: unknown;
+  name?: string;
+  computed?: boolean;
+  key?: Node;
+  callee?: Node;
+  object?: Node;
+  property?: Node;
+  arguments?: Node[];
+  properties?: Node[];
+  elements?: Node[];
+  declaration?: Node;
+  imported?: Node;
 }
 interface Context {
   filename: string;
@@ -61,6 +73,17 @@ function propertyNamed(object: Node, name: string): Node | undefined {
   );
 }
 
+function asNode(value: unknown): Node | undefined {
+  return typeof value === "object" && value !== null && "type" in value
+    ? (value as Node)
+    : undefined;
+}
+
+/** The value expression of the property `name` of an object expression. */
+function valueOf(object: Node, name: string): Node | undefined {
+  return asNode(propertyNamed(object, name)?.value);
+}
+
 function stringLiteral(node: Node | undefined): string | undefined {
   return node?.type === "Literal" && typeof node.value === "string" ? node.value : undefined;
 }
@@ -102,14 +125,14 @@ const absentRules = {
           if (spec?.type !== "ObjectExpression") {
             return;
           }
-          const key = stringLiteral(propertyNamed(spec, "key")?.value);
+          const key = stringLiteral(valueOf(spec, "key"));
           if (key !== undefined) {
             keys.add(key);
           }
           if (!isAbsent) {
             return;
           }
-          const control = propertyNamed(spec, "control")?.value;
+          const control = valueOf(spec, "control");
           const controlKey = stringLiteral(control);
           if (controlKey !== undefined) {
             controls.push({ key: controlKey, node: control as Node });
@@ -120,10 +143,10 @@ const absentRules = {
                 "`control` must be the key of a check of this scenario (a string literal), or { scenario, key } for a control in another scenario.",
             });
           }
-          const window = propertyNamed(spec, "window")?.value;
+          const window = valueOf(spec, "window");
           if (
             window?.type !== "ObjectExpression" ||
-            stringLiteral(propertyNamed(window, "reason")?.value) === undefined
+            stringLiteral(valueOf(window, "reason")) === undefined
           ) {
             context.report({
               node: spec,
@@ -172,7 +195,7 @@ const durationRules = {
         },
         Property(node: Node) {
           if (!node.computed && (node.key?.name === "ms" || node.key?.name === "timeoutMs")) {
-            flag(node.value);
+            flag(asNode(node.value));
           }
         },
       };
@@ -208,7 +231,7 @@ const rules = {
             return;
           }
           const idProperty = propertyNamed(definition, "id");
-          const id = stringLiteral(idProperty?.value);
+          const id = stringLiteral(asNode(idProperty?.value));
           if (id === undefined) {
             context.report({ node, message: "The scenario `id` must be a string literal." });
             return;
@@ -326,7 +349,7 @@ const rules = {
             });
             return;
           }
-          const key = stringLiteral(propertyNamed(spec, "key")?.value);
+          const key = stringLiteral(valueOf(spec, "key"));
           if (key === undefined || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)) {
             context.report({
               node: spec,
@@ -342,29 +365,32 @@ const rules = {
           } else {
             keys.add(key);
           }
-          if (stringLiteral(propertyNamed(spec, "title")?.value) === undefined) {
+          if (stringLiteral(valueOf(spec, "title")) === undefined) {
             context.report({
               node: spec,
               message: "`title` must be a string literal: say what a player observes.",
             });
           }
           if (isTCall(node, "check")) {
-            const expectValue = propertyNamed(spec, "expect")?.value;
-            if (expectValue?.type !== "ObjectExpression" || expectValue.properties.length === 0) {
+            const expectValue = valueOf(spec, "expect");
+            if (
+              expectValue?.type !== "ObjectExpression" ||
+              (expectValue.properties ?? []).length === 0
+            ) {
               context.report({
                 node: spec,
                 message:
                   '`expect` must be an object literal of named expectations: { "what a pass shows": condition }.',
               });
             } else if (
-              expectValue.properties.some((p: Node) => p.type !== "Property" || p.computed)
+              (expectValue.properties ?? []).some((p: Node) => p.type !== "Property" || p.computed)
             ) {
               context.report({
                 node: expectValue,
                 message: "Name every expectation with a literal key.",
               });
             }
-            const observed = propertyNamed(spec, "observed")?.value;
+            const observed = valueOf(spec, "observed");
             if (observed?.type !== "ObjectExpression") {
               context.report({
                 node: spec,
@@ -372,10 +398,10 @@ const rules = {
               });
             }
           }
-          const covers = propertyNamed(spec, "covers")?.value;
+          const covers = valueOf(spec, "covers");
           const plan = planOf(context);
           if (plan !== null && covers?.type === "ArrayExpression") {
-            for (const element of covers.elements) {
+            for (const element of covers.elements ?? []) {
               const id = stringLiteral(element);
               if (id !== undefined && !plan.has(id)) {
                 context.report({ node: element, message: `${id} is not an item of TESTING.md.` });

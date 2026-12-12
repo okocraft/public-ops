@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ResolvedConfig } from "./config.ts";
-import { loadPlan } from "./plan.ts";
+import { loadPlan, planProblems } from "./plan.ts";
 import { ensureWorkDir } from "./project.ts";
 import { PACKAGE_ROOT } from "./self-resolution.ts";
 import { typecheck } from "./typecheck.ts";
@@ -88,20 +88,7 @@ async function checkPlan(config: ResolvedConfig): Promise<boolean> {
       owners.set(id, [...(owners.get(id) ?? []), file]);
     }
   }
-  const problems: string[] = [];
-  for (const [id, item] of plan) {
-    const prefix = id.split("-")[0] ?? "";
-    if (config.automate.includes(prefix) && !owners.has(id)) {
-      problems.push(
-        `${id} (${config.plan}:${item.line}) has no scenario. Add ${id.toLowerCase()}.scenario.ts, or move it out of the automated prefixes ("automate" in e2e.config.json).`,
-      );
-    }
-  }
-  for (const [id, files] of owners) {
-    if (files.length > 1) {
-      problems.push(`${id} is defined ${files.length} times: ${files.join(", ")}.`);
-    }
-  }
+  const problems = planProblems(plan, owners, config.automate, config.plan);
   for (const problem of problems) {
     console.error(problem);
   }

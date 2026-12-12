@@ -9,5 +9,5 @@
     "sourceMap": false
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/lint/fixtures"]
+  "exclude": ["src/**/*.test.ts"]
 }

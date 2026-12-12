@@ -54,3 +54,30 @@ export function parsePlan(text: string): Plan {
 export function loadPlan(file: string): Plan | null {
   return existsSync(file) ? parsePlan(readFileSync(file, "utf8")) : null;
 }
+
+/**
+ * What is wrong between the plan and the scenarios: a plan item of an automated prefix without a
+ * scenario, and an id that more than one file defines. `owners` maps a scenario id to its files.
+ */
+export function planProblems(
+  plan: Plan,
+  owners: ReadonlyMap<string, readonly string[]>,
+  automate: readonly string[],
+  planFile: string,
+): string[] {
+  const problems: string[] = [];
+  for (const [id, item] of plan) {
+    const prefix = id.split("-")[0] ?? "";
+    if (automate.includes(prefix) && !owners.has(id)) {
+      problems.push(
+        `${id} (${planFile}:${item.line}) has no scenario. Add ${id.toLowerCase()}.scenario.ts, or move it out of the automated prefixes ("automate" in e2e.config.json).`,
+      );
+    }
+  }
+  for (const [id, files] of owners) {
+    if (files.length > 1) {
+      problems.push(`${id} is defined ${files.length} times: ${files.join(", ")}.`);
+    }
+  }
+  return problems;
+}

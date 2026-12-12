@@ -29,7 +29,7 @@
     "fmt:check": "oxfmt --check",
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "pnpm run build && node --test \"src/**/*.test.ts\"",
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
     "build:helpers": "node scripts/build-helpers.ts",
     "pack": "pnpm run build:shrinkwrap && pnpm run build:helpers && pnpm run build && pnpm pack",

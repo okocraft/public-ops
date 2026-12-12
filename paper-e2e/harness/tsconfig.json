@@ -20,6 +20,5 @@
     "noUnusedParameters": true,
     "skipLibCheck": true
   },
-  "include": ["src", "examples", "scripts"],
-  "exclude": ["src/lint/fixtures"]
+  "include": ["src", "examples", "scripts"]
 }

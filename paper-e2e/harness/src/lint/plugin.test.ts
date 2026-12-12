@@ -1,25 +1,34 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "..", "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+/** The compiled plugin: what the package ships, not the TypeScript source. */
+const PLUGIN = join(root, "dist", "lint", "plugin.js");
+const PLAN = "### CB-001: A behavior\n\n### OP-001: An operation\n\n**Covers:** CB-001\n";
 
-function lint(file: string): { status: number | null; output: string } {
-  const base = JSON.parse(
-    spawnSync("cat", [join(root, "lint", "oxlintrc.base.json")], { encoding: "utf8" }).stdout,
-  ) as Record<string, unknown>;
-  const config = join(mkdtempSync(join(tmpdir(), "e2e-lint-")), "oxlintrc.json");
+/** Runs oxlint with exactly one paper-e2e rule on a scenario file; returns its exit status and output. */
+function lint(
+  rule: string,
+  file: string,
+  source: string,
+): { status: number | null; output: string } {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-lint-"));
+  mkdirSync(join(dir, "e2e"));
+  writeFileSync(join(dir, "TESTING.md"), PLAN);
+  writeFileSync(join(dir, "e2e", file), source);
+  const config = join(dir, "oxlintrc.json");
   writeFileSync(
     config,
     JSON.stringify({
-      ...base,
-      jsPlugins: [join(here, "plugin.ts")],
-      settings: { paperE2e: { plan: join(here, "fixtures", "TESTING.md") } },
+      categories: { correctness: "off" },
+      jsPlugins: [PLUGIN],
+      rules: { [`paper-e2e/${rule}`]: "error" },
+      settings: { paperE2e: { plan: join(dir, "TESTING.md") } },
     }),
   );
   const result = spawnSync(
@@ -29,38 +38,182 @@ function lint(file: string): { status: number | null; output: string } {
       "-c",
       config,
       "--disable-nested-config",
-      join(here, "fixtures", file),
+      join(dir, "e2e", file),
     ],
     { encoding: "utf8" },
   );
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
-describe("the scenario lint rules", () => {
-  it("accept a scenario that follows them", () => {
-    const { status, output } = lint("op-001.scenario.ts");
-    assert.equal(status, 0, output);
-  });
+/** A scenario whose run body is `body`, in the file `op-001.scenario.ts`. */
+function scenario(body: string, header = ""): string {
+  return `import { scenario } from "@okocraft/paper-e2e";\n${header}\nexport default scenario({\n  id: "OP-001",\n  title: "t",\n  async run(env, t) {\n${body}\n  },\n});\n`;
+}
 
-  it("report every violation of a scenario that breaks them", () => {
-    const { status, output } = lint("op-002.scenario.ts");
-    assert.notEqual(status, 0);
-    for (const expected of [
-      /Do not import `sleep`/,
-      /Do not call sleep/,
-      /must be named op-009\.scenario\.ts/,
-      /OP-009 is not a plan item/,
-      /`await` it/,
-      /\.errors|already checks the server log/,
-      /rendered for you/,
-      /must not repeat the scenario id/,
-      /`expect` must be an object literal/,
-      /ZZ-999 is not an item/,
-      /Name this duration as a constant/,
-      /Do not catch errors/,
-      /The control "missing-control" is not a check of this file/,
-    ]) {
-      assert.match(output, expected);
-    }
+const CHECK = `t.check({ key: "reply", title: "x", observed: { a: 1 }, expect: { "ok": true } });`;
+
+interface Case {
+  readonly rule: string;
+  /** A source that must pass. */
+  readonly good: string;
+  /** A source that must fail with `message`, on this rule alone. */
+  readonly bad: string;
+  readonly message: RegExp;
+  readonly file?: string;
+}
+
+const cases: readonly Case[] = [
+  {
+    rule: "scenario-id",
+    good: scenario(CHECK),
+    bad: scenario(CHECK).replace('"OP-001"', '"OP-009"'),
+    message: /OP-009 is not a plan item/,
+  },
+  {
+    rule: "scenario-id",
+    good: scenario(CHECK),
+    bad: scenario(CHECK),
+    file: "other.scenario.ts",
+    message: /must be named op-001\.scenario\.ts/,
+  },
+  {
+    rule: "scenario-export",
+    good: scenario(CHECK),
+    bad: "export const x = 1;\n",
+    message: /must `export default scenario/,
+  },
+  {
+    rule: "scenario-export",
+    good: scenario(CHECK),
+    bad: "export default { id: 'OP-001' };\n",
+    message: /Export the scenario as/,
+  },
+  {
+    rule: "no-sleep",
+    good: scenario(CHECK),
+    bad: scenario(`await sleep(500);\n${CHECK}`, 'import { sleep } from "@okocraft/paper-e2e";'),
+    message: /Do not import `sleep`/,
+  },
+  {
+    rule: "no-sleep",
+    good: scenario(CHECK),
+    bad: scenario(`await setTimeout(() => {}, 1);\n${CHECK}`),
+    message: /Do not call setTimeout/,
+  },
+  {
+    rule: "await-harness",
+    good: scenario(`await env.settle();\n${CHECK}`),
+    bad: scenario(`env.settle();\n${CHECK}`),
+    message: /`settle` returns a promise/,
+  },
+  {
+    rule: "check-shape",
+    good: scenario(CHECK),
+    bad: scenario(CHECK.replace('key: "reply"', 'key: "Reply"')),
+    message: /`key` must be a lower-case kebab-case/,
+  },
+  {
+    rule: "check-shape",
+    good: scenario(CHECK),
+    bad: scenario(CHECK.replace('key: "reply"', 'key: "op-001-reply"')),
+    message: /must not repeat the scenario id/,
+  },
+  {
+    rule: "check-shape",
+    good: scenario(CHECK),
+    bad: scenario(`${CHECK}\n${CHECK}`),
+    message: /used twice/,
+  },
+  {
+    rule: "check-shape",
+    good: scenario(CHECK),
+    bad: scenario(CHECK.replace('expect: { "ok": true }', "expect: {}")),
+    message: /`expect` must be an object literal of named expectations/,
+  },
+  {
+    rule: "check-shape",
+    good: scenario(CHECK),
+    bad: scenario(CHECK.replace('title: "x"', "title: `x`+1")),
+    message: /`title` must be a string literal/,
+  },
+  {
+    rule: "check-shape",
+    good: scenario(
+      CHECK.replace('expect: { "ok": true }', 'expect: { "ok": true }, covers: ["CB-001"]'),
+    ),
+    bad: scenario(
+      CHECK.replace('expect: { "ok": true }', 'expect: { "ok": true }, covers: ["CB-999"]'),
+    ),
+    message: /CB-999 is not an item of TESTING\.md/,
+  },
+  {
+    rule: "no-manual-error-scan",
+    good: scenario(CHECK),
+    bad: scenario(`const errors = env.server.errors();\n${CHECK}`),
+    message: /already checks the server log/,
+  },
+  {
+    rule: "no-json-evidence",
+    good: scenario(CHECK),
+    bad: scenario(`const evidence = JSON.stringify(1);\n${CHECK}`),
+    message: /rendered for you/,
+  },
+  {
+    rule: "named-duration",
+    good: scenario(`await t.pause(WAIT_MS, "r");\n${CHECK}`, "const WAIT_MS = 500;"),
+    bad: scenario(`await t.pause(500, "r");\n${CHECK}`),
+    message: /Name this duration as a constant/,
+  },
+  {
+    rule: "named-duration",
+    good: scenario(
+      `await env.waitUntil(() => true, TIMEOUT_MS);\n${CHECK}`,
+      "const TIMEOUT_MS = 500;",
+    ),
+    bad: scenario(`await env.waitUntil(() => true, 5000);\n${CHECK}`),
+    message: /Name this duration as a constant/,
+  },
+  {
+    rule: "no-try-catch",
+    good: scenario(CHECK),
+    bad: scenario(`try {\n await env.settle();\n} catch {}\n${CHECK}`),
+    message: /Do not catch errors/,
+  },
+  {
+    rule: "absent-control",
+    good: scenario(`${CHECK}\n${absent("reply")}`),
+    bad: scenario(`${CHECK}\n${absent("missing")}`),
+    message: /The control "missing" is not a check of this file/,
+  },
+  {
+    rule: "absent-control",
+    good: scenario(`${CHECK}\n${absent("reply")}`),
+    bad: scenario(
+      `${CHECK}\n${absent("reply").replace('window: { ms: WINDOW_MS, reason: "r" }', "window: WINDOW")}`,
+    ),
+    message: /`window` must be \{ ms, reason \}/,
+  },
+];
+
+function absent(control: string): string {
+  return `await t.checkAbsent({ key: "silence", title: "x", control: "${control}", window: { ms: WINDOW_MS, reason: "r" }, observe: () => ({ a: 1 }), expect: (o) => ({ "none": o.a === 1 }) });`;
+}
+
+describe("the paper-e2e lint rules (the compiled plugin)", () => {
+  for (const [index, c] of cases.entries()) {
+    it(`${c.rule} #${index}: accepts the good source and rejects the bad one`, () => {
+      const file = c.file ?? "op-001.scenario.ts";
+      const good = lint(c.rule, file === "other.scenario.ts" ? "op-001.scenario.ts" : file, c.good);
+      assert.equal(good.status, 0, good.output);
+      const bad = lint(c.rule, file, c.bad);
+      assert.notEqual(bad.status, 0, "the bad source passed");
+      assert.match(bad.output, c.message);
+    });
+  }
+
+  it("has a case for every rule of the plugin", async () => {
+    const plugin = (await import(PLUGIN)) as { default: { rules: Record<string, unknown> } };
+    const covered = new Set(cases.map((c) => c.rule));
+    assert.deepEqual([...covered].toSorted(), Object.keys(plugin.default.rules).toSorted());
   });
 });
