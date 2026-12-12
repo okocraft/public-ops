@@ -6,7 +6,7 @@ import { Recorder, type CheckResult } from "./recorder.ts";
 import type { ProxyScenario } from "./scenario.ts";
 import { ProxyEnv } from "./proxy.ts";
 import { DEFAULT_JVM_ARGS } from "./paper.ts";
-import { freePorts } from "./ports.ts";
+import { portsFor } from "./ports.ts";
 import { cdsReadArgs, createSlot, removeSlot, slotDir, warmUp } from "./slots.ts";
 
 export interface ProxyRunOptions {
@@ -57,7 +57,7 @@ export async function runProxyScenarios(
         if (scenario !== undefined) {
           results[current] = await runOne(scenario, options, {
             proxyDir,
-            ports: basePort === undefined ? null : basePort + index * 10,
+            basePort: basePort === undefined ? undefined : basePort + index * 10,
             slotBase: index * 10,
             jvmArgs,
           });
@@ -78,17 +78,19 @@ export async function runProxyScenarios(
 async function runOne(
   scenario: ProxyScenario,
   options: ProxyRunOptions,
-  worker: { proxyDir: string; ports: number | null; slotBase: number; jvmArgs: readonly string[] },
+  worker: {
+    proxyDir: string;
+    basePort: number | undefined;
+    slotBase: number;
+    jvmArgs: readonly string[];
+  },
 ): Promise<readonly CheckResult[]> {
   const recorder = new Recorder();
   const names = scenario.backends ?? ["lobby"];
-  const [proxyPort = 0, ...backendPorts] =
-    worker.ports === null
-      ? await freePorts(1 + names.length)
-      : Array.from({ length: 1 + names.length }, (_, k) => (worker.ports ?? 0) + k);
+  const ports = await portsFor(worker.basePort, names.length);
   const backends = names.map((name, k) => ({
     name,
-    port: backendPorts[k] ?? 0,
+    port: ports.others[k] ?? ports.main,
     slot: worker.slotBase + k,
     dir: createSlot(options.backendDir, worker.slotBase + k),
   }));
@@ -104,7 +106,7 @@ async function runOne(
         jvmArgs: worker.jvmArgs,
       },
     })),
-    port: proxyPort,
+    port: ports.main,
     clientVersion: options.clientVersion,
     ...(options.resetPaths === undefined ? {} : { resetPaths: options.resetPaths }),
     ...(options.recordPackets === undefined ? {} : { recordPackets: options.recordPackets }),

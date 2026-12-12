@@ -1,3 +1,4 @@
+import { portsFor } from "./ports.ts";
 import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { PaperServer, DEFAULT_JVM_ARGS } from "./paper.ts";
@@ -40,6 +41,7 @@ export async function warmUp(
     dir: serverDir,
     java,
     jar: resolve(serverDir, jar), // the archive is keyed by the jar path, so use the same absolute path as the workers
+    properties: { "server-port": String((await portsFor(undefined, 0)).main) },
     jvmArgs: [
       ...DEFAULT_JVM_ARGS,
       "-XX:+AutoCreateSharedArchive",

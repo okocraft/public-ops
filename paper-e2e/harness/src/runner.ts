@@ -5,7 +5,7 @@ import type { Plan } from "./plan.ts";
 import { execute, recordCrash } from "./execute.ts";
 import { Recorder, type CheckResult } from "./recorder.ts";
 import type { Scenario } from "./scenario.ts";
-import { freePorts } from "./ports.ts";
+import { portsFor } from "./ports.ts";
 import { cdsReadArgs, createSlot, removeSlot, warmUp } from "./slots.ts";
 import { DEFAULT_JVM_ARGS } from "./paper.ts";
 
@@ -18,7 +18,7 @@ export interface RunOptions {
   readonly logDir?: string;
   /** Number of scenarios that run at the same time, each on its own server (default 1). */
   readonly parallel?: number;
-  /** Port of the first worker; worker `n` uses `basePort + n`. Without it, every scenario gets a free port. */
+  /** Port of the first worker; worker `n` uses `basePort + n`. Without it (and without `env.port`), every scenario gets a free port. */
   readonly basePort?: number | undefined;
   /** Prepare a class-data-sharing archive once to shorten every server start (default true). */
   readonly cds?: boolean;
@@ -66,10 +66,13 @@ export async function runScenarios(
         const scenario = scenarios[current];
         if (scenario !== undefined) {
           options.onScenario?.(scenario);
-          const port = basePort === undefined ? (await freePorts(1))[0] : basePort + index;
+          const { main: port } = await portsFor(
+            basePort === undefined ? undefined : basePort + index,
+            0,
+          );
           results[current] = await runOne(
             scenario,
-            envOptions(port ?? 25565),
+            envOptions(port),
             options.logDir,
             options.plan ?? null,
           );
