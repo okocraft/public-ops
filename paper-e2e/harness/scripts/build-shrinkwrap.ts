@@ -12,6 +12,7 @@ const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as
   name: string;
   version: string;
   dependencies: Record<string, string>;
+  overrides?: Record<string, string>;
 };
 const shrinkwrap = join(root, "npm-shrinkwrap.json");
 const work = mkdtempSync(join(tmpdir(), "e2e-shrinkwrap-"));
@@ -21,6 +22,7 @@ writeFileSync(
     name: manifest.name,
     version: manifest.version,
     dependencies: manifest.dependencies,
+    overrides: manifest.overrides,
   }),
 );
 if (existsSync(shrinkwrap)) {

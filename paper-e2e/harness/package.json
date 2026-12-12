@@ -43,6 +43,9 @@
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0"
   },
+  "overrides": {
+    "uuid": "^14.0.0"
+  },
   "engines": {
     "node": ">=24"
   },
