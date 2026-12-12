@@ -78,7 +78,7 @@ Recommendation: **B**. Once the Renovate manager lives in the shared config, its
 
 ## Decision 2: where scenario authoring support lives
 
-- The harness exports `defineScenario` and the types as the package's public API (already shaped this way); `e2e/` needs only the package and TypeScript type-stripping (Node 24+), no build step.
+- The harness exports `scenario`/`proxyScenario` and the types as the package's public API (already shaped this way); `e2e/` needs only the package and TypeScript type-stripping (Node 24+), no build step.
 - `paper-e2e init` writes `e2e/` (a minimal config and an example scenario; nothing is installed in the repository, and `.e2e/` ignores itself). Everything shared by repositories (defaults, TypeScript, tsconfig) ships in the package, so an agent starting from `TESTING.md` has a template instead of reading the harness source.
 - The existing skills change from "how to assemble the environment" to "how to write scenarios and read the report": the *environment* stage becomes one command.
 
@@ -115,7 +115,7 @@ A later, cheap addition if wanted: also trigger the workflow from a Renovate pul
 
 ## What building it changed
 
-- **Velocity** is supported the same way: `platform: "velocity"` starts a Velocity proxy (under a second) with plain Paper backends for the players to stay on (a Velocity plugin cannot be exercised without players on a server), and bots connect to the proxy. Plugins that need their Paper half (Paper plus Velocity together) are out of scope for now. The proxy scenarios have their own `defineProxyScenario` and `ProxyEnv`.
+- **Velocity** is supported the same way: `platform: "velocity"` starts a Velocity proxy (under a second) with plain Paper backends for the players to stay on (a Velocity plugin cannot be exercised without players on a server), and bots connect to the proxy. Plugins that need their Paper half (Paper plus Velocity together) are out of scope for now. The proxy scenarios have their own `proxyScenario` and `ProxyEnv`.
 - **A control run** (`--control`: the plugin under test is not installed) became a first-class feature. It was the cheapest way to show that a check can fail, which matters for negative checks ("nothing happens"). Mutating the plugin (for example removing a cooldown) was the second way, and also worked.
 - **Observation helpers** came from the pilots: sounds (with ids learned from the server, because the client registry is not reliable for new versions), particles, block counts, breaking blocks as a player, cancelling an event from another "plugin", `waitUntil`/`waitForCommand` instead of sleeps.
 - The package ships compiled JavaScript (Node does not strip types inside `node_modules`); scenarios stay TypeScript in the repository.

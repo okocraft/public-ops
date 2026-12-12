@@ -81,6 +81,8 @@ Unknown keys are an error. Everything except the jar globs is resolved before an
 
 ```
 paper-e2e run [--only <id>]... [--parallel <n>] [--control] [--java <path>] [--out <dir>] [--base-port <port>] [--record-packets <re>] [--no-cds] [--refresh]
+paper-e2e check [--fix]
+paper-e2e typecheck
 paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <v>] [--backend-minecraft <v>] [--plugin-name <name>]
 ```
 
@@ -92,37 +94,83 @@ paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <v>] [--back
 
 ## Writing scenarios
 
-```ts
-import { defineScenario } from "@okocraft/paper-e2e";
+One file per plan item of `TESTING.md`, named after it (`bt-003.scenario.ts` for `### BT-003: ...`). `paper-e2e check` enforces the structure below; the guideline lists what it cannot.
 
-export default defineScenario({
-  id: "BT-001",                          // the operation in TESTING.md
-  title: "Sneak + right-click hugs a cow",
-  covers: ["CB-001"],                    // behaviors/viewpoints it proves
-  bots: [{ username: "Alice", recordPackets: /world_particles|sound_effect/ }],
-  async run(env, recorder) {
-    await env.teleport("Alice", 0, -60, 0);
-    // act, then observe through what the bot received or what the server reports
-    recorder.check("BT-001:hug", "Alice gets the message", ok, "evidence: the observed values", ["CB-001"]);
+```ts
+import { scenario } from "@okocraft/paper-e2e";
+
+const PURR = "minecraft:entity.cat.purr";
+/** The per-player hug cooldown (CB-004), plus a margin. */
+const HUG_COOLDOWN_MS = 1_200;
+
+export default scenario({
+  id: "BT-003",                          // the plan item; the file is bt-003.scenario.ts
+  title: "/hug hugs another player, and /hug on oneself gives the self-hug message",
+  bots: [{ username: "Alice", recordPackets: /world_particles|sound_effect/ }, "Bob"],
+  setupCommands: ["op Alice"],
+  async run(env, t) {
+    const [alice, bob] = [env.bot("Alice"), env.bot("Bob")];
+    const purr = await env.learnSound("Alice", PURR);
+    await env.gather("Alice", "Bob");
+
+    await t.step("Alice runs /hug Bob", async () => {
+      // act: clear what the bots received, do it, wait for the effect, wait until the game is quiet
+      await env.act(() => alice.chat("/hug Bob"), { until: () => bob.messages.length > 0 });
+      const [a, b] = [alice.received(), bob.received()];
+      t.check({
+        key: "player",                    // the report id is BT-003:player
+        title: "Alice and Bob get the player-to-player feedback",
+        observed: { alice: a, bob: b },   // raw values; they become the evidence
+        expect: {                         // what a pass shows, one named condition each
+          "Alice is told she hugged Bob": a.messages.some((m) => m.includes("Hugged Bob!")),
+          "both hear one purr": a.sounds(purr) === 1 && b.sounds(purr) === 1,
+        },
+      });
+    });
+
+    await t.pause(HUG_COOLDOWN_MS, "let Alice's hug cooldown expire");
+    // ...
   },
 });
 ```
 
-A proxy scenario uses `defineProxyScenario` with `backends: ["hub", "game"]` (the first one is where players join), `files` (written under the proxy directory) and `setupCommands`; `env` is a `ProxyEnv`.
+- **`t.check`** passes when every `expect` entry is true; a failure lists the entries that were not met. The `covers` of a check default to the `Covers:` of the plan item.
+- **`t.step`** names the action. The title is the "Executed" column of the checks made inside it.
+- **Waiting.** `env.act` (clear, act, wait for `until`, settle) and `env.settle` collect what the game sends; `env.waitUntil` waits for what must happen. `t.pause(ms, reason)` is the one deliberate wait: a cooldown, or the window of a "must not happen" check (pair those with a positive control). Importing `sleep` is a lint error.
+- **Every scenario gets a `<id>:server-errors` check**: no `ERROR`/`FATAL` from the moment the bots joined (the proxy and all backends on Velocity). Errors a scenario causes on purpose go in `expectedErrors: [{ pattern, because }]`.
+- `setup(env)` (optional) arranges after the bots joined; a throw there aborts the scenario.
+
+A proxy scenario uses `proxyScenario` with `backends: ["hub", "game"]` (the first one is where players join), `files` (written under the proxy directory) and `setupCommands`; `env` is a `ProxyEnv`.
+
+### Static checks: `paper-e2e check`
+
+Runs, always all four: the formatter (`oxfmt`, config shipped in the package), the linter (`oxlint` with the shipped config and the scenario rules), the type check, and the plan check (every `BT`/`OP` item of `TESTING.md`, or the prefixes of `automate`, has exactly one scenario). `--fix` formats and fixes. The scenario rules:
+
+| Rule | Catches |
+| --- | --- |
+| `scenario-id` | an `id` that is not a plan item, or a file not named after it |
+| `scenario-export` | a file that does not `export default scenario({ ... })` |
+| `no-sleep` | `sleep` / `setTimeout` (use `act`, `settle`, `waitUntil`, `t.pause`) |
+| `await-harness` | a harness call that returns a promise and is not awaited |
+| `check-shape` | non-literal or non-kebab `key`/`title`, a key that repeats the id or another key, an `expect` that is not named conditions, a `covers` entry that is not in the plan |
+| `no-manual-error-scan` | `.errors(...)` in a scenario: the implicit check does it |
+| `no-json-evidence` | `JSON.stringify` for evidence: put the values in `observed` |
+
+Plan format: `### <ID>: <title>` headings and a `Covers:` line (`**Covers:** CB-001, DP-002`, or a list below it). The plan is `../TESTING.md` unless `plan` in `e2e.config.json` says otherwise.
 
 What is available, by what you want to observe:
 
 | You want to see | Use |
 | --- | --- |
-| What a player receives | `bot.messages`, `bot.sounds`, `bot.particles`, `bot.packets` (with `recordPackets`) |
+| What a player receives | `bot.received()` (`messages`, `particles(type)`, `sounds(id)`, `packets(name)`; it serializes into evidence), or the raw `bot.messages`, `bot.sounds`, `bot.particles`, `bot.packets` (with `recordPackets`) |
 | Which sound is which | `await env.learnSound("Alice", "minecraft:entity.cat.purr")` returns the id the client gets; compare `bot.sounds[i].id` |
 | A player act | `bot.chat("/cmd")`, `bot.useEntity(id, { sneaking: true })`, `bot.dig(x, y, z)` (real `BlockBreakEvent`) |
-| The world | `env.setBlock`, `env.fill`, `env.count("oak_leaves", from, to)`, `env.teleport`, `env.helper("e2espawn cow Bessie 0 -60 2")` |
+| The world | `env.gather(...names)` (players next to the first), `env.setBlock`, `env.fill`, `env.count("oak_leaves", from, to)`, `env.teleport`, `env.helper("e2espawn cow Bessie 0 -60 2")` |
 | Another plugin reacting | `env.helper("e2elisten <event class>")` (logs), `e2ecancel <event class>` (cancels it first) |
 | Permissions | `dependencies: ["luckperms"]`, `env.permission(player, node, "true" \| "false" \| "unset")` (Paper) or `lpv ...` on the proxy console |
 | Proxy state | `env.players()`, `env.serverOf(name)`, `env.waitForCommand(name)`, `env.execute(player, command)`, `env.backend(name)` |
 | A refused login | `await env.tryJoin("Bob")` returns `{ joined: false, reason }` |
-| Waiting | `env.waitUntil(async () => ...)`, `server.runUntil(command, /pattern/)`, `bot.waitFor(...)`; fixed sleeps only for "must not happen" windows, and then with a control |
+| Waiting | `env.act`, `env.settle`, `env.waitUntil(async () => ...)`, `server.runUntil(command, /pattern/)`, `bot.waitFor(...)`; `t.pause(ms, reason)` only for game time and "must not happen" windows, and then with a control |
 
 Things learned the hard way (they cost an hour each):
 
