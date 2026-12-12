@@ -1,7 +1,7 @@
-import { portsFor } from "./ports.ts";
 import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { PaperServer, DEFAULT_JVM_ARGS } from "./paper.ts";
+import { portsFor } from "./ports.ts";
 
 /** Large, read-only directories that a Paper server only reads after its first start. */
 const SHARED_DIRS = ["cache", "libraries", "versions"] as const;

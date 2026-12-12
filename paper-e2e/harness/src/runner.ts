@@ -56,11 +56,6 @@ export async function runScenarios(
   let next = 0;
   const worker = async (index: number): Promise<void> => {
     const dir = parallel > 1 ? createSlot(serverDir, index) : serverDir;
-    const envOptions = (port: number): E2eEnvOptions => ({
-      ...options.env,
-      port,
-      server: { ...options.env.server, dir, jar, jvmArgs },
-    });
     try {
       for (let current = next++; current < scenarios.length; current = next++) {
         const scenario = scenarios[current];
@@ -70,12 +65,12 @@ export async function runScenarios(
             basePort === undefined ? undefined : basePort + index,
             0,
           );
-          results[current] = await runOne(
-            scenario,
-            envOptions(port),
-            options.logDir,
-            options.plan ?? null,
-          );
+          const env: E2eEnvOptions = {
+            ...options.env,
+            port,
+            server: { ...options.env.server, dir, jar, jvmArgs },
+          };
+          results[current] = await runOne(scenario, env, options.logDir, options.plan ?? null);
         }
       }
     } finally {

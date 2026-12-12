@@ -90,7 +90,7 @@ async function runOne(
   const ports = await portsFor(worker.basePort, names.length);
   const backends = names.map((name, k) => ({
     name,
-    port: ports.others[k] ?? ports.main,
+    port: ports.others[k] ?? failNoPort(name),
     slot: worker.slotBase + k,
     dir: createSlot(options.backendDir, worker.slotBase + k),
   }));
@@ -141,4 +141,8 @@ function archive(dir: string, logDir: string | undefined, id: string, name: stri
   }
   mkdirSync(logDir, { recursive: true });
   copyFileSync(source, join(logDir, `${id.replaceAll(/[^\w.-]/g, "_")}.${name}.log`));
+}
+
+function failNoPort(name: string): never {
+  throw new Error(`No port was assigned to the backend ${name}.`);
 }
