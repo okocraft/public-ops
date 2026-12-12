@@ -32,6 +32,10 @@ export interface RawConfig {
    * `usercache.json`.
    */
   readonly reset?: readonly string[];
+  /** The test plan (default `../TESTING.md`), relative to the config file. */
+  readonly plan?: string;
+  /** Plan ID prefixes that need a scenario each (default `["BT", "OP"]`). */
+  readonly automate?: readonly string[];
   /** Globs of the scenario files, relative to the config file (default `*.scenario.ts`). */
   readonly scenarios?: readonly string[];
 }
@@ -50,6 +54,9 @@ export interface ResolvedConfig {
   readonly dependencies: readonly DependencySpec[];
   readonly reset: readonly string[];
   readonly scenarios: readonly string[];
+  /** Absolute path of the test plan; it may not exist. */
+  readonly plan: string;
+  readonly automate: readonly string[];
 }
 
 export class ConfigError extends Error {}
@@ -81,6 +88,8 @@ export function parseConfig(json: unknown): RawConfig {
     "dependencies",
     "reset",
     "scenarios",
+    "plan",
+    "automate",
   ];
   const unknown = Object.keys(object).filter((key) => !known.includes(key));
   if (unknown.length > 0) {
@@ -92,6 +101,9 @@ export function parseConfig(json: unknown): RawConfig {
     (typeof paperE2e !== "string" || !/^\d+\.\d+\.\d+$/.test(paperE2e))
   ) {
     fail(`"paperE2e" must be a version such as "0.2.0".`);
+  }
+  if (object["plan"] !== undefined && typeof object["plan"] !== "string") {
+    fail(`"plan" must be a path.`);
   }
   const platform = object["platform"] ?? "paper";
   if (platform !== "paper" && platform !== "velocity") {
@@ -147,6 +159,10 @@ export function parseConfig(json: unknown): RawConfig {
       : { plugins: stringList(object["plugins"], "plugins") }),
     dependencies: dependencies as DependencySpec[],
     ...(object["reset"] === undefined ? {} : { reset: stringList(object["reset"], "reset") }),
+    ...(object["plan"] === undefined ? {} : { plan: object["plan"] as string }),
+    ...(object["automate"] === undefined
+      ? {}
+      : { automate: stringList(object["automate"], "automate") }),
     ...(object["scenarios"] === undefined
       ? {}
       : { scenarios: stringList(object["scenarios"], "scenarios") }),
@@ -275,5 +291,7 @@ export function loadConfig(file: string): ResolvedConfig {
     dependencies,
     reset: [...new Set([...defaultReset(platform, plugins, dependencies), ...(raw.reset ?? [])])],
     scenarios: expand(raw.scenarios ?? ["*.scenario.ts"], dir, "scenario file"),
+    plan: resolve(dir, raw.plan ?? "../TESTING.md"),
+    automate: raw.automate ?? ["BT", "OP"],
   };
 }

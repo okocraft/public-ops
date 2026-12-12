@@ -2,6 +2,7 @@
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { check } from "./check.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { init, launchCommand, packageVersion } from "./init.ts";
 import { runProject } from "./project.ts";
@@ -13,6 +14,8 @@ const USAGE = `Usage:
       Creates the E2E folder of the repository in the current directory (never overwrites a file).
   paper-e2e typecheck [--config <e2e.config.json>]
       Type-checks the scenarios with the TypeScript the package ships.
+  paper-e2e check [--config <e2e.config.json>] [--fix]
+      Format check, lint (with the scenario rules), types and the plan. --fix formats and fixes.
   paper-e2e run [--config <e2e.config.json>] [--only <id>]... [--parallel <n>] [--java <path>] [options]
       Prepares the server (Paper, helper plugin, dependencies, your jars), runs the scenarios on a
       fresh server each, and writes the report. Exit code 1 when a check fails.
@@ -75,6 +78,7 @@ async function main(): Promise<number> {
       "no-cds": { type: "boolean", default: false },
       refresh: { type: "boolean", default: false },
       control: { type: "boolean", default: false },
+      fix: { type: "boolean", default: false },
     },
   });
   const [command] = positionals;
@@ -99,6 +103,9 @@ async function main(): Promise<number> {
   }
   if (command === "typecheck") {
     return typecheck(loadConfig(values.config ?? defaultConfigFile()));
+  }
+  if (command === "check") {
+    return await check(loadConfig(values.config ?? defaultConfigFile()), values.fix);
   }
   if (command === "run") {
     const configFile = values.config ?? defaultConfigFile();
