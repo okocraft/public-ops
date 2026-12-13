@@ -54,3 +54,44 @@ export function toPosition(line: HelperLine): PlayerPosition | null {
     vehicle: vehicle === undefined || vehicle === "none" ? null : vehicle,
   };
 }
+
+/** One call of an event the helper plugin listens to (`e2elisten`), after every other listener ran. */
+export interface HelperEvent {
+  /** The simple class name of the event, such as `PortalCreateEvent`. */
+  readonly name: string;
+  /** Whether the event was cancelled, or `null` for an event that cannot be cancelled. */
+  readonly cancelled: boolean | null;
+  /** The player behind the event, when it has one. */
+  readonly player: string | null;
+  /** The type of the entity behind the event (`PLAYER`, `PHANTOM`), when it has one and it is not a player event. */
+  readonly entity: string | null;
+  /** The world of the event as a namespaced key, such as `minecraft:overworld`. */
+  readonly world: string | null;
+  /** The reason the event reports, such as the portal create reason or the teleport cause (`NETHER_PAIR`). */
+  readonly reason: string | null;
+}
+
+/** Converts an `EVENT` line; `null` for any other line. */
+export function toEvent(line: HelperLine): HelperEvent | null {
+  if (line.tag !== "EVENT" || line.fields["name"] === undefined) {
+    return null;
+  }
+  const { name, cancelled, player, entity, world, reason } = line.fields;
+  return {
+    name: name ?? "",
+    cancelled: cancelled === undefined ? null : cancelled === "true",
+    player: player ?? null,
+    entity: entity ?? null,
+    world: world ?? null,
+    reason: reason ?? null,
+  };
+}
+
+/** The events of one name logged in these log lines (all names when `name` is omitted), in order. */
+export function parseEvents(lines: readonly string[], name?: string): HelperEvent[] {
+  return lines.flatMap((line) => {
+    const parsed = parseHelperLine(line);
+    const event = parsed === null ? null : toEvent(parsed);
+    return event === null || (name !== undefined && event.name !== name) ? [] : [event];
+  });
+}

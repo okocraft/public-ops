@@ -383,8 +383,18 @@ function scenarioOf(result: CheckResult): string {
 }
 
 /**
- * The exit code of a run. A normal run fails when a check fails or is UNVERIFIED. A control run succeeds when every
- * scenario has a check that failed without the plugin, because that shows the scenario can fail.
+ * The scenarios that threw before they finished (a result with the id `<scenario>:crash`).
+ */
+export function crashedScenarios(results: readonly CheckResult[]): string[] {
+  return results.filter((r) => r.id.endsWith(":crash")).map(scenarioOf);
+}
+
+/**
+ * The exit code of a run. A normal run fails when a check fails or is UNVERIFIED (a crash is a
+ * FAIL). A control run succeeds when every scenario has a check that FAILED without the plugin,
+ * because that shows the scenario can fail. A scenario that crashed does not count: it did not
+ * show that a check can fail, only that the scenario could not run. This is the rule of every run,
+ * local or in CI, because both run this function.
  */
 export function exitCode(results: readonly CheckResult[], control: boolean): number {
   if (!control) {
@@ -393,9 +403,21 @@ export function exitCode(results: readonly CheckResult[], control: boolean): num
   }
   const vacuous = vacuousScenarios(results);
   if (vacuous.length > 0) {
-    console.error(
-      `Control run: nothing failed without the plugin in ${vacuous.join(", ")}. A scenario that passes without the plugin proves nothing: make a check depend on the plugin's behavior.`,
-    );
+    const crashed = new Set(crashedScenarios(results));
+    const [crashes, passing] = [
+      vacuous.filter((id) => crashed.has(id)),
+      vacuous.filter((id) => !crashed.has(id)),
+    ];
+    if (passing.length > 0) {
+      console.error(
+        `Control run: nothing failed without the plugin in ${passing.join(", ")}. A scenario that passes without the plugin proves nothing: make a check depend on the plugin's behavior.`,
+      );
+    }
+    if (crashes.length > 0) {
+      console.error(
+        `Control run: ${crashes.join(", ")} crashed (it threw) and no check of it failed. A crash does not show that a check can fail: make the scenario run without the plugin, so that its checks fail instead of the scenario aborting.`,
+      );
+    }
   }
   return vacuous.length > 0 ? 1 : 0;
 }
@@ -421,6 +443,16 @@ function jarLines(installed: readonly { role: string; name: string; sha256: stri
   return installed.map((jar) => `  - ${jar.role}: ${jar.name} (sha256 ${jar.sha256.slice(0, 12)})`);
 }
 
+/**
+ * Removes what an earlier run left in the report directory (the console logs of scenarios that may
+ * since have been removed or renamed, and the old report), so that it holds this run only.
+ */
+export function cleanReport(out: string): void {
+  for (const name of ["logs", "report.md", "results.json"]) {
+    rmSync(join(out, name), { recursive: true, force: true });
+  }
+}
+
 /** Writes `report.md` and `results.json`, prints the report, and returns the exit code. */
 function writeReport(out: string, header: string, recorder: Recorder, control: boolean): number {
   mkdirSync(out, { recursive: true });
@@ -442,6 +474,7 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
   const selected = select(all, options.only);
 
   const out = resolve(options.out ?? join(config.dir, ".e2e", "report"));
+  cleanReport(out);
   const recorder = await runScenarios(selected as Scenario[], {
     parallel: options.parallel,
     basePort: options.basePort,
@@ -508,6 +541,7 @@ async function runProxyProject(config: ResolvedConfig, options: RunOptions): Pro
   const all = await loadPlatformScenarios(config);
   const selected = select(all, options.only) as ProxyScenario[];
   const out = resolve(options.out ?? join(config.dir, ".e2e", "report"));
+  cleanReport(out);
   const recorder = await runProxyScenarios(selected, {
     proxyDir: proxy.dir,
     backendDir: backend.dir,

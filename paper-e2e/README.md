@@ -86,10 +86,12 @@ paper-e2e typecheck
 paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <v>] [--backend-minecraft <v>] [--plugin-name <name>]
 ```
 
+- `init` can be run from the repository root or from inside `e2e/`: it walks up to the folder with `gradle/libs.versions.toml` (then `settings.gradle[.kts]`, then `.git`) and writes `e2e/` there. A catalog without a `paper` entry in `[versions]` is an error that names the file it read; pass `--minecraft <version>` then.
 - `--only <id>` re-runs just that scenario after a fix.
 - `--parallel <n>` runs n scenarios at once, each on its own copy of the server and its own ports; use at most one worker per CPU core (a Paper server takes 1 GB, a proxy scenario starts one Paper per backend).
 - Every scenario gets free ports from the operating system, so runs of several repositories (or several worktrees) on one machine never clash. `--base-port <port>` fixes the port of the first server instead (worker `n` uses `port + n`; a proxy worker uses `port + 10 * n`).
-- `--control` installs **without** the plugin under test. Its checks are expected to FAIL; that is the evidence that they can. The report says so at the top. The exit code is 0 only when every scenario has a check that failed (a scenario that passes without the plugin proves nothing); the shared workflow runs it after the normal run.
+- `--control` installs **without** the plugin under test. Its checks are expected to FAIL; that is the evidence that they can. The report says so at the top. The exit code is 0 only when every scenario has a check that FAILED (a scenario that passes without the plugin proves nothing). A scenario that crashed (threw: its result is `<id>:crash`) does not count as one that failed a check, locally and in CI alike, and the message says so: make the scenario run without the plugin, so that its checks fail instead of the scenario aborting. The shared workflow runs it after the normal run.
+- The report directory is cleaned at the start of every run (`logs/`, `report.md`, `results.json`), so it never holds the logs of a removed or renamed scenario.
 - The report (`.e2e/report/report.md`, `results.json`, one console log per scenario and server) records the commit, the Paper/Velocity builds, the Java version, the client protocol and the SHA-256 of every installed jar.
 - Behind an HTTP proxy set `NODE_USE_ENV_PROXY=1`.
 
@@ -138,9 +140,11 @@ export default scenario({
 - **`t.check`** passes when every `expect` entry is true; a failure lists the entries that were not met. The `covers` of a check default to the `Covers:` of the plan item.
 - **`t.step`** names the action. The title is the "Executed" column of the checks made inside it.
 - **Waiting.** `env.act` (clear, act, wait for `until`, settle) and `env.settle` collect what the game sends; `env.waitUntil` waits for what must happen. `t.pause(ms, reason)` is the one deliberate wait: a cooldown, or the window of a "must not happen" check (pair those with a positive control). Importing `sleep` is a lint error.
-- **Every scenario gets a `<id>:server-errors` check**: no `ERROR`/`FATAL` from the moment the bots joined (the proxy and all backends on Velocity). Errors a scenario causes on purpose go in `expectedErrors: [{ pattern, because }]`.
+- **Every scenario gets a `<id>:server-errors` check**: no `ERROR`/`FATAL` from the start of the server log, so errors of the plugin's `onEnable` count, to the end of the scenario (the proxy and all backends on Velocity; a few known harmless lines are filtered). Errors a scenario causes on purpose go in `expectedErrors: [{ pattern, because }]`.
 - **`t.checkAbsent`** is the one way to check that something did *not* happen. It names a `control` (the `key` of a check of this scenario that shows the observation works; a scenario that has no way to show it needs one added), a `window` (`{ ms, reason }`: the harness waits, you do not), what to `observe` after the window and what to `expect` of it. When the control did not pass, the result is `UNVERIFIED`, not `PASS`.
 - `setup(env)` (optional) arranges after the bots joined; a throw there aborts the scenario.
+- **`setupCommands` are checked**: a command the console rejects (`Unknown or incomplete command`, `Incorrect argument`, a usage error `<--[HERE]`; a gamerule that was renamed in this version) fails the scenario with the command and the server's answer, instead of running on in a state it did not ask for. Gamerule names are snake_case and version-specific.
+- `env.act` and `env.say` clear the buffers of **all** bots, not only the acting one, so read what another bot received before the next `act`. What goes into `observed` must be a snapshot (`bot.received()`, a copy of the array), not a live view such as `bot.messages`, which changes after the check was written.
 
 A proxy scenario uses `proxyScenario` with `backends: ["hub", "game"]` (the first one is where players join), `files` (written under the proxy directory) and `setupCommands`; `env` is a `ProxyEnv`.
 
@@ -154,7 +158,7 @@ Runs, always all four: the formatter (`oxfmt`, config shipped in the package), t
 | `scenario-export` | a file that does not `export default scenario({ ... })` |
 | `absent-control` | a `checkAbsent` whose `control` is not a check of the file, or without `window: { ms, reason }` |
 | `named-duration` | a number in `t.pause`, `waitUntil`/`waitFor` timeouts, `ms` or `timeoutMs`: name the constant |
-| `no-try-catch` | catching an error in a scenario file |
+| `no-try-catch` | any `try` statement in a scenario file (`try/catch`, and `try/finally` cleanup: the harness stops servers and bots itself) |
 | `no-sleep` | `sleep` / `setTimeout` (use `act`, `settle`, `waitUntil`, `t.pause`) |
 | `await-harness` | a harness call that returns a promise and is not awaited |
 | `check-shape` | non-literal or non-kebab `key`/`title`, a key that repeats the id or another key, an `expect` that is not named conditions, a `covers` entry that is not in the plan |
@@ -169,15 +173,30 @@ What is available, by what you want to observe:
 | --- | --- |
 | What a player receives | `bot.received()` (`messages`, `particles(type)`, `sounds(id)`, `packets(name)`; it serializes into evidence), or the raw `bot.messages`, `bot.sounds`, `bot.particles`, `bot.packets` (with `recordPackets`) |
 | Which sound is which | `await env.learnSound("Alice", "minecraft:entity.cat.purr")` returns the id the client gets; compare `bot.sounds[i].id` |
-| A player act | `bot.chat("/cmd")`, `bot.useEntity(id, { sneaking: true })`, `bot.dig(x, y, z)` (real `BlockBreakEvent`) |
-| The world | `env.gather(...names)` (players next to the first), `env.setBlock`, `env.fill`, `env.count("oak_leaves", from, to)`, `env.teleport`, `env.helper("e2espawn cow Bessie 0 -60 2")` |
-| Another plugin reacting | `env.helper("e2elisten <event class>")` (logs), `e2ecancel <event class>` (cancels it first) |
+| A player act | `bot.chat("/cmd")`, `bot.useEntity(id, { sneaking: true })`, `bot.dig(x, y, z)` (real `BlockBreakEvent`; waits for the break), `bot.leftClickBlock(x, y, z)` (the break packet, no waiting: in creative mode it breaks at once), `bot.rightClickBlock(x, y, z, { face })` (place the held block against a face, use the held item on it, open it; clicking an air position sends the same packet), `bot.useHeldItem()` (right-click in the air), `bot.lookAt(x, y, z)` / `bot.lookUp()`, `bot.swingArm()`, `await bot.hold("stone")` |
+| Items | `await env.give("Alice", "stone", 5)` (waits until it is in the inventory; `{ replace: true }` empties the inventory first), `await env.hold("Alice", "stone", 3)` (exactly 3, in the hand), `bot.heldItem`, `bot.inventoryCount("stone")` |
+| What a bot knows | `bot.died` (a death screen or `death.` message arrived), `bot.rainLevel` / `bot.thunderLevel` (last told by the server; 0 to 1), `bot.blockPosition` |
+| The world | `env.gather(...names)` (players next to the first), `env.setBlock`, `env.fill`, `env.count("oak_leaves", from, to)`, `env.teleport` (`{ world }` for another dimension), `env.forceload(from, to, { world })`, `env.setWorldBorder({ size, center, world })` / `env.worldBorderSize(world)`, `env.spectate(...names)`, `env.absorb(...names)`, `env.teleportAnswers(name)`, `blockCentre(x, y, z)`, `env.helper("e2espawn cow Bessie 0 -60 2")` |
+| A console test | `await env.matches("execute in minecraft:the_end if entity @e[type=item,x=0,y=64,z=0,distance=..16]")` returns the count (0 when the test failed) and throws when nothing is answered; `env.waitForPlayerAt(name, at, { world })`, `env.waitForBlock(at, "minecraft:water")` |
+| Another plugin reacting | `await env.listen("org.bukkit.event.world.PortalCreateEvent")`, then `env.events(env.server.mark(), "PortalCreateEvent")` after the action: each call has `cancelled`, `player`, `entity`, `world` and `reason` (portal create reason, teleport cause) where the event has them (the raw line is `E2E EVENT name=... cancelled=... player=... world=... reason=...`). `e2ecancel <event class>` cancels it first |
 | Permissions | `dependencies: ["luckperms"]`; `env.permission(player, node, "true" \| "false" \| "unset")` for one player, `env.grant(node)` / `env.revoke(node)` for everyone (default group), on Paper and on the proxy. Awaited: they return once LuckPerms has answered, and throw when it does not (no `luckperms` dependency) or cannot find the player. A player may need a moment before the change applies: wait for the effect. Never `op` |
 | Proxy state | `env.players()`, `env.serverOf(name)`, `env.waitForCommand(name)`, `env.execute(player, command)`, `env.backend(name)` |
 | A refused login | `await env.tryJoin("Bob")` returns `{ joined: false, reason }` |
 | Waiting | `env.act`, `env.settle`, `env.waitUntil(async () => ...)`, `server.runUntil(command, /pattern/)`, `bot.waitFor(...)`; `t.pause(ms, reason)` only for game time and "must not happen" windows, and then with a control |
 
 Things learned the hard way (they cost an hour each):
+
+- Console commands the harness sends are `minecraft:`-prefixed (`minecraft:tp`, `minecraft:execute in <dimension> run minecraft:tp`), because EssentialsX and similar plugins replace `tp`, `give`, `kill`, `weather`, `gamemode`, `effect`: unprefixed, the harness's own teleport silently failed. Name the vanilla command in your own `server.run(...)` calls and `setupCommands` too. Essentials also moves a teleport target away from water: set up water scenes with `minecraft:tp` or by block coordinates.
+- `execute at <entity> if ...` prints nothing when the selector finds nothing, while `execute in <dimension> if ...` prints `Test failed`: select by coordinates (`@e[x=..,y=..,z=..,distance=..4]`), which `env.matches` expects.
+- A dropped item is picked up again by the standing bot after about 2 s: a "nothing was dropped" check needs a server round trip after the use and a short window (well below 2 s), or the item is gone again.
+- After `env.teleport`, the bot's first actions work because the harness answers every server teleport (`position_look`); it used to answer only the first, and the server then ignored block placements and looked like a plugin cancelling them.
+- Void damage kills spectator bots too (it ignores game modes): give a bot that has to stay below the world `env.absorb(name)`.
+- `worldborder center` takes block-centred coordinates for integers: `0 0` is `0.5 0.5`. `env.setWorldBorder` sends `x.0 z.0`.
+- A plugin that opens its own port (Plan's web server on 8804) clashes between parallel servers: switch it off in the plugin's config (`files`), and add the plugin's data folder (`plugins/Plan`) to `reset` when its data must not survive from one scenario to the next.
+- On a fresh End world the platform near the origin is overwritten by the dragon fight's exit portal: build far away (`x = 500`).
+- `/minecraft:list` is not a command here: to see that the console answers, run `minecraft:time query daytime` (it prints `The time is ...`).
+- The bots connect with the newest protocol mineflayer knows, through ViaVersion/ViaBackwards when the server is newer: rendering and some client-side behavior differ (the report says `translated`).
+- `paper-e2e init` and `./gradlew build`: run `init` from the repository root or from `e2e/` (it finds the root); `./gradlew build` may need `JAVA_HOME` unset when a mise shim sets it to the wrong JDK.
 
 - A plain `/playsound` is sent by name; plugins send a registry id. `learnSound` plays the sound the way plugins do and gives you the id.
 - The console `setblock`/`fill` commands fire no player events. Break blocks with `bot.dig` (creative mode, next to the block).

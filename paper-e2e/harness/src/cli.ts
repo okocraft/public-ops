@@ -4,14 +4,14 @@ import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { check } from "./check.ts";
 import { ConfigError, loadConfig } from "./config.ts";
-import { init, launchCommand, packageVersion } from "./init.ts";
+import { findRepositoryRoot, init, launchCommand, packageVersion } from "./init.ts";
 import { runProject } from "./project.ts";
 import { resolveOwnPackage } from "./self-resolution.ts";
 import { typecheck } from "./typecheck.ts";
 
 const USAGE = `Usage:
   paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <version>] [--backend-minecraft <version>] [--plugin-name <name>]
-      Creates the E2E folder of the repository in the current directory (never overwrites a file).
+      Creates the E2E folder of the repository (the nearest parent folder with gradle/libs.versions.toml, so it can run from e2e/ too; never overwrites a file).
   paper-e2e typecheck [--config <e2e.config.json>]
       Type-checks the scenarios with the TypeScript the package ships.
   paper-e2e check [--config <e2e.config.json>] [--fix]
@@ -90,8 +90,12 @@ async function main(): Promise<number> {
   });
   const [command] = positionals;
   if (command === "init") {
+    const root = findRepositoryRoot(process.cwd());
+    if (root !== process.cwd()) {
+      console.log(`Repository root: ${root}`);
+    }
     const { written, planItem } = init({
-      root: process.cwd(),
+      root,
       dir: values.dir,
       ...(values.minecraft === undefined ? {} : { minecraft: values.minecraft }),
       ...(values["plugin-name"] === undefined ? {} : { pluginName: values["plugin-name"] }),

@@ -191,16 +191,36 @@ export function readCatalogValue(reference: string, baseDir: string): string {
   if (!existsSync(file)) {
     fail(`The version catalog ${file} does not exist.`);
   }
-  const text = readFileSync(file, "utf8");
-  const versions = /^\[versions\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
-  const line = new RegExp(
-    `^${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=\\s*"([^"]+)"`,
-    "m",
-  ).exec(versions);
-  if (line?.[1] === undefined) {
+  const value = catalogVersion(readFileSync(file, "utf8"), key);
+  if (value === null) {
     fail(`No version "${key}" in [versions] of ${file}.`);
   }
-  return line[1];
+  return value;
+}
+
+/**
+ * The string value of `key` in the `[versions]` table of a version catalog (TOML text), or `null`.
+ * Tolerates a BOM, CRLF line ends, comments, blank lines after the header, indentation, and single
+ * or double quotes; a key of the same name in another table (`[libraries]`) is not a match.
+ */
+export function catalogVersion(text: string, key: string): string | null {
+  let inVersions = false;
+  for (const raw of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const line = raw.trim();
+    const table = /^\[\s*([^\]]+?)\s*\]\s*(?:#.*)?$/.exec(line);
+    if (table !== null) {
+      inVersions = table[1] === "versions";
+      continue;
+    }
+    if (!inVersions) {
+      continue;
+    }
+    const entry = /^["']?([A-Za-z0-9_.-]+)["']?\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(line);
+    if (entry?.[1] === key) {
+      return entry[2] ?? entry[3] ?? null;
+    }
+  }
+  return null;
 }
 
 /** `26.3.build.273-stable` → 26.3, build 273; `1.21.4-R0.1-SNAPSHOT` → 1.21.4, no build. */

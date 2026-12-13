@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { ConfigError, pluginNameOfJar } from "./config.ts";
+import { dirname, join, relative, resolve } from "node:path";
+import { catalogVersion, ConfigError, pluginNameOfJar } from "./config.ts";
 import { PACKAGE_ROOT } from "./self-resolution.ts";
 
 export function packageVersion(): string {
@@ -32,6 +32,30 @@ export interface InitOptions {
 export { pluginNameOfJar };
 
 /**
+ * The repository root that contains `start`: the nearest folder (going up) with a Gradle version
+ * catalog, then with a Gradle settings file, then with `.git`. `init` can then run from `e2e/` or
+ * any other subfolder. Returns `start` itself when nothing marks a root.
+ */
+export function findRepositoryRoot(start: string): string {
+  const markers = [
+    ["gradle/libs.versions.toml"],
+    ["settings.gradle.kts", "settings.gradle"],
+    [".git"],
+  ];
+  for (const names of markers) {
+    for (let dir = resolve(start); ; dir = dirname(dir)) {
+      if (names.some((name) => existsSync(join(dir, name)))) {
+        return dir;
+      }
+      if (dirname(dir) === dir) {
+        break;
+      }
+    }
+  }
+  return resolve(start);
+}
+
+/**
  * Writes the E2E folder of a repository. Existing files are never overwritten. Returns what it
  * wrote, and the plan item that has to be added to TESTING.md when it has no `OP-000`.
  */
@@ -40,9 +64,13 @@ export function init(options: InitOptions): { written: string[]; planItem: strin
   const platform = options.platform ?? "paper";
   const catalog = join(options.root, "gradle", "libs.versions.toml");
   const catalogText = existsSync(catalog) ? readFileSync(catalog, "utf8") : "";
-  if (platform === "paper" && options.minecraft === undefined && !/^paper\s*=/m.test(catalogText)) {
+  if (
+    platform === "paper" &&
+    options.minecraft === undefined &&
+    catalogVersion(catalogText, "paper") === null
+  ) {
     throw new ConfigError(
-      "No `paper` version in gradle/libs.versions.toml. Pass --minecraft <version> (for example 26.3).",
+      `No \`paper\` version in [versions] of ${catalog}${existsSync(catalog) ? "" : ' (the file does not exist; run "paper-e2e init" in the repository root, the folder with gradle/)'}. Pass --minecraft <version> (for example 26.3).`,
     );
   }
   if (platform === "velocity") {
@@ -51,8 +79,8 @@ export function init(options: InitOptions): { written: string[]; planItem: strin
         "A velocity project needs the Paper version of its backends: pass --backend-minecraft <version> (for example 26.3).",
       );
     }
-    if (!/^velocity\s*=/m.test(catalogText)) {
-      throw new ConfigError("No `velocity` version in gradle/libs.versions.toml.");
+    if (catalogVersion(catalogText, "velocity") === null) {
+      throw new ConfigError(`No \`velocity\` version in [versions] of ${catalog}.`);
     }
   }
   const libs = join(options.root, "build", "libs");

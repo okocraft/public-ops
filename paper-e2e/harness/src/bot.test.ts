@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { JoinRefused, plainText } from "./bot.ts";
+import { EventEmitter } from "node:events";
+import {
+  blockDigPacket,
+  blockPlacePacket,
+  itemName,
+  JoinRefused,
+  offlineUuid,
+  plainText,
+  trackWeather,
+  suppressMovement,
+  type RawClient,
+} from "./bot.ts";
 
 describe("plainText", () => {
   it("flattens a chat component", () => {
@@ -29,3 +40,125 @@ describe("JoinRefused", () => {
     assert.equal(refused.raw, '{"color":"red","text":"No permission."}');
   });
 });
+
+describe("blockPlacePacket", () => {
+  it("clicks the middle of the chosen face", () => {
+    const top = blockPlacePacket({ x: 1, y: -61, z: 2 }, "up", 7);
+    assert.deepEqual(top, {
+      hand: 0,
+      location: { x: 1, y: -61, z: 2 },
+      direction: 1,
+      cursorX: 0.5,
+      cursorY: 1,
+      cursorZ: 0.5,
+      insideBlock: false,
+      sequence: 7,
+      worldBorderHit: false,
+    });
+    const east = blockPlacePacket({ x: 0, y: 0, z: 0 }, "east", 8, true);
+    assert.deepEqual([east["direction"], east["cursorX"], east["hand"]], [5, 1, 1]);
+    assert.equal(blockPlacePacket({ x: 0, y: 0, z: 0 }, "north", 9)["cursorZ"], 0);
+  });
+});
+
+describe("blockDigPacket", () => {
+  it("starts breaking the block, from the chosen face", () => {
+    assert.deepEqual(blockDigPacket({ x: 1, y: 2, z: 3 }, "up", 12), {
+      status: 0,
+      location: { x: 1, y: 2, z: 3 },
+      face: 1,
+      sequence: 12,
+    });
+    assert.equal(blockDigPacket({ x: 0, y: 0, z: 0 }, "south", 1)["face"], 3);
+  });
+});
+
+describe("itemName and offlineUuid", () => {
+  it("strips the namespace and the components", () => {
+    assert.equal(itemName("minecraft:iron_sword[damage=3]"), "iron_sword");
+    assert.equal(itemName("stone"), "stone");
+  });
+
+  it("derives the UUID an offline-mode server gives a name", () => {
+    assert.equal(offlineUuid("Notch"), "b50ad385-829d-3141-a216-7e7d7539ba7f");
+  });
+});
+
+/** A client that records what is written to the server, and receives packets as the real one does. */
+function fakeClient() {
+  const emitter = new EventEmitter();
+  const written: string[] = [];
+  const client = {
+    on: (event: string, listener: (...args: unknown[]) => void) => emitter.on(event, listener),
+    write: (name: string) => {
+      written.push(name);
+    },
+  } as unknown as RawClient;
+  return { client, written, receive: (name: string) => emitter.emit("packet", {}, { name }) };
+}
+
+describe("suppressMovement", () => {
+  it("answers every teleport of the server, and only those", () => {
+    const { client, written, receive } = fakeClient();
+    suppressMovement(client);
+    // The join teleport: mineflayer confirms it and answers with its position.
+    receive("position");
+    client.write("teleport_confirm", {});
+    client.write("position_look", {});
+    // Its own movement packets are dropped.
+    client.write("position", {});
+    client.write("look", {});
+    client.write("flying", {});
+    client.write("position_look", {});
+    // A later `tp`: answered again, so the server does not wait for the bot.
+    receive("position");
+    client.write("teleport_confirm", {});
+    client.write("position_look", {});
+    // Other packets always pass.
+    client.write("block_place", {});
+    assert.deepEqual(written, [
+      "teleport_confirm",
+      "position_look",
+      "teleport_confirm",
+      "position_look",
+      "block_place",
+    ]);
+  });
+
+  it("answers each teleport once, even when two arrive before the answers", () => {
+    const { client, written, receive } = fakeClient();
+    suppressMovement(client);
+    receive("position");
+    receive("position");
+    for (let i = 0; i < 4; i++) {
+      client.write("position_look", {});
+    }
+    assert.deepEqual(written, ["position_look", "position_look"]);
+  });
+});
+
+describe("trackWeather", () => {
+  it("remembers the last rain and thunder level, and nothing else", () => {
+    const { client, receiveData } = fakeClientWithData();
+    const levels = trackWeather(client);
+    assert.deepEqual({ ...levels }, { rain: 0, thunder: 0 });
+    receiveData("game_state_change", { reason: "rain_level_change", gameMode: 1 });
+    receiveData("game_state_change", { reason: "thunder_level_change", gameMode: 0.5 });
+    receiveData("game_state_change", { reason: "begin_raining", gameMode: 0 });
+    receiveData("position", { reason: "rain_level_change", gameMode: 0.9 });
+    assert.deepEqual({ ...levels }, { rain: 1, thunder: 0.5 });
+    receiveData("game_state_change", { reason: "rain_level_change", gameMode: 0.1 });
+    assert.equal(levels.rain, 0.1);
+  });
+});
+
+function fakeClientWithData() {
+  const emitter = new EventEmitter();
+  const client = {
+    on: (event: string, listener: (...args: unknown[]) => void) => emitter.on(event, listener),
+  } as unknown as RawClient;
+  return {
+    client,
+    receiveData: (name: string, data: unknown) => emitter.emit("packet", data, { name }),
+  };
+}

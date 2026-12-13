@@ -2,6 +2,7 @@ import { PaperServer, type PaperServerOptions } from "./paper.ts";
 import { BotEnv } from "./env.ts";
 import { parseHelperLine, type HelperLine } from "./helper-log.ts";
 import { permissionCommand, runLuckPerms, type PermissionValue } from "./permissions.ts";
+import { runSetupCommands } from "./setup-commands.ts";
 import { sleep } from "./text.ts";
 
 /** A player on the proxy, as `e2eplayers` reports it. */
@@ -138,10 +139,7 @@ export class ProxyEnv extends BotEnv {
     }
     this.proxy.writeFiles(options.files ?? {});
     await this.proxy.start();
-    for (const command of options.setupCommands ?? []) {
-      this.proxy.command(command);
-      await sleep(300);
-    }
+    await runSetupCommands(this.proxy, options.setupCommands ?? []);
   }
 
   /** The players on the proxy and the backend each one is on. */

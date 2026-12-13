@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import mineflayer, { type Bot } from "mineflayer";
 import { sleep } from "./text.ts";
 
@@ -97,7 +98,7 @@ export function chooseClientVersion(
   return { version: newest, needsTranslation: true };
 }
 
-interface RawClient {
+export interface RawClient {
   on(event: "packet", listener: (data: unknown, meta: { name: string }) => void): void;
   write: (name: string, params: unknown) => void;
 }
@@ -141,6 +142,103 @@ function countBy(values: readonly string[]): Map<string, number> {
   return counts;
 }
 
+/** The face of a block a player clicks. */
+export type BlockFace = "down" | "up" | "north" | "south" | "west" | "east";
+
+const FACES: Readonly<
+  Record<BlockFace, { direction: number; cursor: readonly [number, number, number] }>
+> = {
+  down: { direction: 0, cursor: [0.5, 0, 0.5] },
+  up: { direction: 1, cursor: [0.5, 1, 0.5] },
+  north: { direction: 2, cursor: [0.5, 0.5, 0] },
+  south: { direction: 3, cursor: [0.5, 0.5, 1] },
+  west: { direction: 4, cursor: [0, 0.5, 0.5] },
+  east: { direction: 5, cursor: [1, 0.5, 0.5] },
+};
+
+/**
+ * The `block_place` packet of a right-click on a face of the block at the position, as a client
+ * sends it (the click point is the middle of the face). Exported for tests.
+ */
+export function blockPlacePacket(
+  position: { x: number; y: number; z: number },
+  face: BlockFace,
+  sequence: number,
+  offHand = false,
+): Record<string, unknown> {
+  const { direction, cursor } = FACES[face];
+  return {
+    hand: offHand ? 1 : 0,
+    location: position,
+    direction,
+    cursorX: cursor[0],
+    cursorY: cursor[1],
+    cursorZ: cursor[2],
+    insideBlock: false,
+    sequence,
+    worldBorderHit: false,
+  };
+}
+
+/**
+ * The `block_dig` packet that starts breaking the block at the position (what a left click on it
+ * sends; in creative mode the block breaks at once). Exported for tests.
+ */
+export function blockDigPacket(
+  position: { x: number; y: number; z: number },
+  face: BlockFace,
+  sequence: number,
+): Record<string, unknown> {
+  return { status: 0, location: position, face: FACES[face].direction, sequence };
+}
+
+/** The weather levels a client was told: 0 (clear) to 1 (full). */
+export interface WeatherLevels {
+  rain: number;
+  thunder: number;
+}
+
+/**
+ * Remembers the rain and thunder levels the server tells the client (`game_state_change`).
+ * mineflayer's own `rainState` is not typed and is reset by the start/stop packets that Paper sends
+ * even when the level a plugin sets stays frozen, so the level itself is tracked here.
+ */
+export function trackWeather(client: Pick<RawClient, "on">): WeatherLevels {
+  const levels: WeatherLevels = { rain: 0, thunder: 0 };
+  client.on("packet", (data, meta) => {
+    if (meta.name !== "game_state_change") {
+      return;
+    }
+    const change = data as { reason?: string; gameMode?: number };
+    if (change.reason === "rain_level_change") {
+      levels.rain = change.gameMode ?? 0;
+    } else if (change.reason === "thunder_level_change") {
+      levels.thunder = change.gameMode ?? 0;
+    }
+  });
+  return levels;
+}
+
+/** The name of an item with its namespace and components removed: `minecraft:stone[...]` gives `stone`. */
+export function itemName(item: string): string {
+  return item.replace(/^minecraft:/, "").replace(/\[.*$/, "");
+}
+
+/** What a bot holds or carries: the item's name (`stone`) and the size of the stack. */
+export interface ItemStack {
+  readonly name: string;
+  readonly count: number;
+}
+
+/** The UUID an offline-mode server gives a player name (the test server runs offline). */
+export function offlineUuid(name: string): string {
+  const bytes = createHash("md5").update(`OfflinePlayer:${name}`).digest();
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x30;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 /** A real Minecraft protocol client that records what the server sends. */
 export class TestBot {
   readonly username: string;
@@ -148,6 +246,8 @@ export class TestBot {
   readonly packets: ReceivedPacket[] = [];
   readonly #options: TestBotOptions;
   #bot: Bot | null = null;
+  #sequence = 1000;
+  #weather: WeatherLevels = { rain: 0, thunder: 0 };
 
   constructor(options: TestBotOptions) {
     this.username = options.username;
@@ -261,6 +361,7 @@ export class TestBot {
     const client = bot._client as unknown as RawClient;
     const recorded = this.#options.recordPackets ?? DEFAULT_RECORDED_PACKETS;
 
+    this.#weather = trackWeather(client);
     bot.once("login", () => {
       bot.physicsEnabled = false;
       suppressMovement(client);
@@ -360,6 +461,111 @@ export class TestBot {
     }
   }
 
+  /**
+   * The rain level the server last told this client: 0 (clear) to 1 (full rain), 0 until it was
+   * told something. It survives `clear()`, unlike the recorded packets.
+   */
+  get rainLevel(): number {
+    return this.#weather.rain;
+  }
+
+  /** The thunder level the server last told this client; see {@link rainLevel}. */
+  get thunderLevel(): number {
+    return this.#weather.thunder;
+  }
+
+  /** The block the bot stands in, as the client knows it (the floor of its position). */
+  get blockPosition(): { x: number; y: number; z: number } {
+    const { x, y, z } = this.raw.entity.position;
+    return { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
+  }
+
+  /** The stack in the main hand, or `null` when the hand is empty. */
+  get heldItem(): ItemStack | null {
+    const item = this.raw.heldItem;
+    return item === null ? null : { name: item.name, count: item.count };
+  }
+
+  /** How many of an item (`stone`, `minecraft:stone`) the bot carries, in all stacks. */
+  inventoryCount(item: string): number {
+    const name = itemName(item);
+    return this.raw.inventory
+      .items()
+      .filter((stack) => stack.name === name)
+      .reduce((sum, stack) => sum + stack.count, 0);
+  }
+
+  /** Puts the first stack of an item into the main hand (what a player does with the hotbar). */
+  async hold(item: string): Promise<void> {
+    const name = itemName(item);
+    const stack = this.raw.inventory.items().find((candidate) => candidate.name === name);
+    if (stack === undefined) {
+      throw new Error(`${this.username} has no ${name} to hold. Give it with env.give first.`);
+    }
+    await this.raw.equip(stack, "hand");
+  }
+
+  /**
+   * Right-clicks a face of the block at the position (default: the top), as a client does to place
+   * the held block against it, to use the held item on it or to open it. Clicking an air block
+   * sends the same packet; whether the server accepts it is the server's decision. The bot must be
+   * within reach. Returns once the packet is sent: wait with `env.act`.
+   */
+  rightClickBlock(
+    x: number,
+    y: number,
+    z: number,
+    options: { face?: BlockFace; offHand?: boolean } = {},
+  ): void {
+    this.#client.write(
+      "block_place",
+      blockPlacePacket({ x, y, z }, options.face ?? "up", ++this.#sequence, options.offHand),
+    );
+    this.raw.swingArm(options.offHand === true ? "left" : "right");
+  }
+
+  /**
+   * Left-clicks the block at the position: starts breaking it, and in creative mode (`gamemode
+   * creative <name>`) the block breaks at once. Unlike {@link dig} it sends the packet and returns
+   * without waiting, so a scenario can send a break and a click in the same moment. The bot must be
+   * within reach.
+   */
+  leftClickBlock(x: number, y: number, z: number, options: { face?: BlockFace } = {}): void {
+    this.#client.write(
+      "block_dig",
+      blockDigPacket({ x, y, z }, options.face ?? "up", ++this.#sequence),
+    );
+  }
+
+  /** Right-clicks in the air: uses the held item (eats, throws, raises a shield, places a lily pad on water ahead). */
+  useHeldItem(): void {
+    this.raw.activateItem();
+  }
+
+  /** Turns the bot's view towards a point of the world. */
+  async lookAt(x: number, y: number, z: number): Promise<void> {
+    const here = this.raw.entity.position;
+    await this.raw.lookAt(here.offset(x - here.x, y - here.y, z - here.z), true);
+  }
+
+  /** Looks straight up, where an arm swing hits no block. */
+  async lookUp(): Promise<void> {
+    await this.raw.look(0, Math.PI / 2, true);
+  }
+
+  /** Swings the main arm (a left click; into the air when nothing is in reach, or after {@link lookUp}). */
+  swingArm(): void {
+    this.raw.swingArm("right");
+  }
+
+  /** Whether the server showed the bot a death since the last `clear`: a death screen packet or a `death.` message. */
+  get died(): boolean {
+    return (
+      this.packets.some((packet) => /death|combat_kill/.test(packet.name)) ||
+      this.messages.some((message) => message.translate?.startsWith("death.") === true)
+    );
+  }
+
   /** Polls until `predicate` holds or `timeoutMs` passes. Returns whether it held. */
   async waitFor(predicate: () => boolean, timeoutMs = 3000, pollMs = 25): Promise<boolean> {
     const deadline = Date.now() + timeoutMs;
@@ -389,16 +595,26 @@ export class TestBot {
 
 /**
  * mineflayer's movement packets for recent versions can be rejected by the server
- * ("Invalid move player packet"). The bots stay idle, so movement packets are dropped after the
- * teleport handshake. Move bots with server-side teleports (`tp`) instead of walking.
+ * ("Invalid move player packet"). The bots stay idle, so their own movement packets are dropped.
+ * The one answer to a server teleport (`position_look`, sent right after `teleport_confirm`) is
+ * kept: until the server has it, it ignores the bot's block placements and other actions, so a
+ * click after `env.teleport` would be refused silently and look like a plugin cancelling it.
+ * Move bots with server-side teleports (`tp`) instead of walking.
  */
-function suppressMovement(client: RawClient): void {
+export function suppressMovement(client: RawClient): void {
   const write = client.write.bind(client);
   const dropped: ReadonlySet<string> = new Set(["position", "position_look", "look", "flying"]);
-  let answeredFirstTeleport = false;
+  // The `packet` event is emitted before the named event that mineflayer answers from, so the
+  // count is up to date when its answer is written.
+  let unanswered = 0;
+  client.on("packet", (_data, meta) => {
+    if (meta.name === "position") {
+      unanswered++;
+    }
+  });
   client.write = (name, params) => {
-    if (name === "position_look" && !answeredFirstTeleport) {
-      answeredFirstTeleport = true;
+    if (name === "position_look" && unanswered > 0) {
+      unanswered--;
       write(name, params);
       return;
     }
