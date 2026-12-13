@@ -248,7 +248,7 @@ export class TestBot {
   #bot: Bot | null = null;
   #sequence = 1000;
   #weather: WeatherLevels = { rain: 0, thunder: 0 };
-  #death: DeathState = { died: false };
+  #death: DeathTracker = { died: false, reset: () => undefined };
   #rotating = false;
 
   constructor(options: TestBotOptions) {
@@ -343,17 +343,21 @@ export class TestBot {
   }
 
   /**
-   * A bot around an already connected mineflayer bot, for tests of the player actions (the
-   * connection logic of {@link join} is not run). The movement filter is installed as on a real bot.
+   * Test seam: a bot around an already connected mineflayer bot, so that the player actions can be
+   * tested with a fake. It only wires the movement filter and the death tracking (not the message
+   * and packet recording or the weather); the connection logic of {@link join} is not run.
    */
   static attach(username: string, bot: Bot): TestBot {
     const testBot = new TestBot({ username, version: "test" });
     testBot.#bot = bot;
-    // oxlint-disable-next-line no-underscore-dangle -- mineflayer only exposes the raw protocol client as `_client`
-    const client = bot._client as unknown as RawClient;
     testBot.#death = trackDeath(bot);
-    suppressMovement(client, () => testBot.#rotating);
+    testBot.#filterMovement();
     return testBot;
+  }
+
+  /** Installs the filter that drops the bot's own movement packets (see {@link suppressMovement}). */
+  #filterMovement(): void {
+    suppressMovement(this.#client, () => this.#rotating);
   }
 
   /** The underlying mineflayer bot, for interactions the wrapper does not cover. */
@@ -381,7 +385,7 @@ export class TestBot {
     this.#death = trackDeath(bot);
     bot.once("login", () => {
       bot.physicsEnabled = false;
-      suppressMovement(client, () => this.#rotating);
+      this.#filterMovement();
     });
     bot.on("message", (message) => {
       const json = message.json as { translate?: unknown } | undefined;
@@ -622,7 +626,7 @@ export class TestBot {
   }
 
   clear(): void {
-    this.#death.died = false;
+    this.#death.reset();
     this.messages.length = 0;
     this.packets.length = 0;
   }
@@ -672,19 +676,27 @@ export function suppressMovement(
   };
 }
 
-/** Whether the bot itself was shown to die: mineflayer's own `death` event, not a message about another player. */
-export interface DeathState {
-  died: boolean;
+/** What {@link trackDeath} knows. */
+export interface DeathTracker {
+  readonly died: boolean;
+  reset(): void;
 }
 
 /**
- * Remembers whether this bot died (health reached 0), whatever packets are recorded. The chat
- * broadcast of another player's death must not count, so the chat is not consulted.
+ * Remembers whether this bot died (mineflayer's `death` event, whatever packets are recorded). The
+ * chat broadcast of another player's death must not count, so the chat is not consulted.
  */
-export function trackDeath(bot: Pick<Bot, "on">): DeathState {
-  const state: DeathState = { died: false };
+export function trackDeath(bot: Pick<Bot, "on">): DeathTracker {
+  let died = false;
   bot.on("death", () => {
-    state.died = true;
+    died = true;
   });
-  return state;
+  return {
+    get died() {
+      return died;
+    },
+    reset: () => {
+      died = false;
+    },
+  };
 }

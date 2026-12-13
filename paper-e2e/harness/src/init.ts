@@ -63,14 +63,15 @@ export function init(options: InitOptions): { written: string[]; planItem: strin
   const dir = resolve(options.root, options.dir);
   const platform = options.platform ?? "paper";
   const catalog = join(options.root, "gradle", "libs.versions.toml");
-  const catalogText = existsSync(catalog) ? readFileSync(catalog, "utf8") : "";
+  const hasCatalog = existsSync(catalog);
+  const catalogText = hasCatalog ? readFileSync(catalog, "utf8") : "";
   if (
     platform === "paper" &&
     options.minecraft === undefined &&
     catalogVersion(catalogText, "paper") === null
   ) {
     throw new ConfigError(
-      `No \`paper\` version in [versions] of ${catalog}${existsSync(catalog) ? "" : ' (the file does not exist; run "paper-e2e init" in the repository root, the folder with gradle/)'}. Pass --minecraft <version> (for example 26.3).`,
+      `No \`paper\` version in [versions] of ${catalog}${hasCatalog ? "" : ' (the file does not exist; run "paper-e2e init" in the repository root, the folder with gradle/)'}. Pass --minecraft <version> (for example 26.3).`,
     );
   }
   if (platform === "velocity") {

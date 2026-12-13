@@ -59,8 +59,8 @@ function slowConsole(answers: Record<string, string[]>, delayMs: number) {
       setTimeout(
         () =>
           lines.push(
-            ...(command === PAPER_SENTINEL.command
-              ? ["The time is 1000"]
+            ...(command.startsWith("minecraft:say ")
+              ? [`[Server] ${command.slice("minecraft:say ".length)}`]
               : (answers[command] ?? [])),
           ),
         delayMs,
@@ -93,7 +93,7 @@ describe("runSetupCommands with a sentinel", () => {
       (error: unknown) => error instanceof SetupCommandRejected && error.command === "bad one",
     );
     assert.deepEqual(
-      sent.filter((command) => command !== PAPER_SENTINEL.command),
+      sent.filter((command) => !command.startsWith("minecraft:say ")),
       ["good one", "bad one"],
     );
   });

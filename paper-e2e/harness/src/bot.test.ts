@@ -166,7 +166,7 @@ function fakeClientWithData() {
   };
 }
 
-/** A mineflayer bot reduced to what the player actions use; every packet it writes is recorded as it reaches the wire. */
+/** A mineflayer bot reduced to what the player actions use; its writes are recorded as they reach the wire. */
 function fakeMineflayer() {
   const wire: { name: string; params: Record<string, unknown> }[] = [];
   const client = new EventEmitter() as EventEmitter & {

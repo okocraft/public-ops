@@ -404,10 +404,8 @@ export function exitCode(results: readonly CheckResult[], control: boolean): num
   const vacuous = vacuousScenarios(results);
   if (vacuous.length > 0) {
     const crashed = new Set(crashedScenarios(results));
-    const [crashes, passing] = [
-      vacuous.filter((id) => crashed.has(id)),
-      vacuous.filter((id) => !crashed.has(id)),
-    ];
+    const crashes = vacuous.filter((id) => crashed.has(id));
+    const passing = vacuous.filter((id) => !crashed.has(id));
     if (passing.length > 0) {
       console.error(
         `Control run: nothing failed without the plugin in ${passing.join(", ")}. A scenario that passes without the plugin proves nothing: make a check depend on the plugin's behavior.`,
@@ -444,12 +442,14 @@ function jarLines(installed: readonly { role: string; name: string; sha256: stri
 }
 
 /**
- * Removes the console logs (`logs/*.log`) that an earlier run wrote, so that the report directory
- * holds the logs of the scenarios that exist now. Only the harness's own log files go: a report
- * of another run (a control run may share the directory) and anything else stay, because the
- * report files are overwritten when this run ends.
+ * Removes what an earlier run wrote into its report directory: the console logs (`logs/*.log`),
+ * `report.md` and `results.json`, so that the directory describes this run only. Other files stay.
+ * Give a control run its own `--out`, or it removes the report of the normal run.
  */
 export function cleanReport(out: string): void {
+  for (const name of ["report.md", "results.json"]) {
+    rmSync(join(out, name), { force: true });
+  }
   const logs = join(out, "logs");
   if (!existsSync(logs)) {
     return;
@@ -459,6 +459,15 @@ export function cleanReport(out: string): void {
       rmSync(join(logs, name), { force: true });
     }
   }
+}
+
+/** The report directory of a run, emptied of the previous run's files unless only some scenarios run. */
+function prepareReportDir(config: ResolvedConfig, options: RunOptions): string {
+  const out = resolve(options.out ?? join(config.dir, ".e2e", "report"));
+  if (options.only.length === 0) {
+    cleanReport(out);
+  }
+  return out;
 }
 
 /** Writes `report.md` and `results.json`, prints the report, and returns the exit code. */
@@ -481,10 +490,7 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
   const all = await loadPlatformScenarios(config);
   const selected = select(all, options.only);
 
-  const out = resolve(options.out ?? join(config.dir, ".e2e", "report"));
-  if (options.only.length === 0) {
-    cleanReport(out); // a partial run keeps the logs of the scenarios it does not run
-  }
+  const out = prepareReportDir(config, options);
   const recorder = await runScenarios(selected as Scenario[], {
     parallel: options.parallel,
     basePort: options.basePort,
@@ -550,10 +556,7 @@ async function runProxyProject(config: ResolvedConfig, options: RunOptions): Pro
   );
   const all = await loadPlatformScenarios(config);
   const selected = select(all, options.only) as ProxyScenario[];
-  const out = resolve(options.out ?? join(config.dir, ".e2e", "report"));
-  if (options.only.length === 0) {
-    cleanReport(out);
-  }
+  const out = prepareReportDir(config, options);
   const recorder = await runProxyScenarios(selected, {
     proxyDir: proxy.dir,
     backendDir: backend.dir,

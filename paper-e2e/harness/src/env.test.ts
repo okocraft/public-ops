@@ -7,9 +7,14 @@ import { blockCentre, E2eEnv } from "./env.ts";
 function scripted(answers: (command: string) => string[] = () => []) {
   const env = new E2eEnv({ server: { dir: "/nonexistent" }, clientVersion: "1.21" });
   const sent: string[] = [];
-  env.server.runUntil = (command: string): Promise<string[]> => {
+  // Like the real one: returns when a line matches the pattern, else after the timeout with what came.
+  env.server.runUntil = async (command: string, pattern: RegExp, timeoutMs = 3000) => {
     sent.push(command);
-    return Promise.resolve(answers(command));
+    const lines = answers(command);
+    if (!lines.some((line) => pattern.test(line))) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(timeoutMs, 300)));
+    }
+    return lines;
   };
   env.server.command = (command: string): void => {
     sent.push(command);
@@ -95,7 +100,9 @@ describe("world and teleport helpers", () => {
   });
 
   it("force-loads an area and fails when the server does not accept it", async () => {
-    const ok = scripted(() => ["Marked chunk(s) to be force loaded"]);
+    const ok = scripted(() => [
+      "Marked chunks 0, 0 to 4, 4 in minecraft:overworld to be force loaded",
+    ]);
     await ok.env.forceload([0, 0], [64, 64], { world: "minecraft:overworld" });
     assert.deepEqual(ok.sent, [
       "minecraft:execute in minecraft:overworld run minecraft:forceload add 0 0 64 64",
@@ -213,7 +220,9 @@ describe("env.matches", () => {
 
   it("treats a block test on an unloaded chunk as not (yet) matching", async () => {
     const { env } = scripted(() => ["That position is not loaded"]);
-    assert.equal(await env.matches("execute if block 99999 0 0 stone"), 0);
+    const started = Date.now();
+    assert.equal(await env.matches("execute if block 99999 0 0 stone", 5000), 0);
+    assert.ok(Date.now() - started < 200, "returned at the answer, not after the timeout");
     assert.equal(
       await env.waitForBlock({ x: 99999, y: 0, z: 0 }, "stone", { timeoutMs: 100 }),
       false,

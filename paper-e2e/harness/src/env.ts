@@ -13,11 +13,6 @@ import { PAPER_SENTINEL, runSetupCommands } from "./setup-commands.ts";
 import { sleep } from "./text.ts";
 import { vanilla } from "./vanilla.ts";
 
-/** `execute ...` as the vanilla command. */
-function vanillaExecute(command: string): string {
-  return `minecraft:${command}`;
-}
-
 export interface E2eEnvOptions {
   readonly server: PaperServerOptions;
   /** Client version for bots; see `chooseClientVersion`. */
@@ -33,13 +28,18 @@ export interface E2eEnvOptions {
 /** The console's answer to a `worldborder` command that took effect (or changed nothing). */
 const BORDER_ANSWER = /Set the|Nothing changed/;
 
+/** The console's answers to an `execute if|unless` test: the result, or the error of a block in an unloaded chunk. */
+const MATCH_ANSWER = /Test (passed|failed)|That position is not loaded/;
+
 /**
- * The console's answers to `forceload add`: it marked chunks, or none were new (vanilla's "No chunks
- * were marked for force loading": the area was already loaded, which is what the caller wanted).
+ * Vanilla's answers to `forceload add`. Done: it marked chunks, or marked none because every chunk
+ * of the area was already force-loaded ("No chunks were marked for force loading"), which is what
+ * the caller wanted. Refused: the area is too large or outside the world, or the command is unknown.
  */
-const FORCELOAD_DONE = /Marked chunk|No chunks were marked for force loading/;
-const FORCELOAD_ANSWER =
-  /Marked chunk|No chunks were marked|too large|not loaded|outside|Incorrect|Unknown/i;
+const FORCELOAD_DONE = /Marked chunks? |No chunks were marked for force loading/;
+const FORCELOAD_ANSWER = new RegExp(
+  `${FORCELOAD_DONE.source}|The specified area is too large|That position is out of this world|Unknown or incomplete command`,
+);
 
 /**
  * The position of the middle of a block, as `env.teleport(name, x, y, z)` puts a player there:
@@ -464,7 +464,7 @@ export class E2eEnv extends BotEnv {
     await this.bot(name).hold(item);
   }
 
-  /** Puts players in spectator mode: they fly and take neither border nor fall damage. They still die in the void (see {@link absorb}). */
+  /** Puts players in spectator mode: no fall or border damage. They still die in the void (see {@link absorb}). */
   spectate(...names: string[]): void {
     for (const name of names) {
       this.server.command(vanilla(`gamemode spectator ${name}`));
@@ -572,7 +572,7 @@ export class E2eEnv extends BotEnv {
    * from a missing answer.
    */
   async matches(command: string, timeoutMs = 3000): Promise<number> {
-    const lines = await this.server.runUntil(command, /Test (passed|failed)/, timeoutMs, 0);
+    const lines = await this.server.runUntil(command, MATCH_ANSWER, timeoutMs, 0);
     const passed = lines.find((line) => line.includes("Test passed"));
     if (passed !== undefined) {
       const count = /count: (\d+)/i.exec(passed)?.[1];
@@ -589,8 +589,8 @@ export class E2eEnv extends BotEnv {
 
   /**
    * Waits until a player stands within `within` blocks (default 4) of a point, in the dimension
-   * `world` (default: any dimension the console runs in, the overworld). Returns whether it
-   * happened in time. The point is given as coordinates, so a miss is a clean "Test failed".
+   * `world` (default: the overworld, where the console runs). Returns whether it happened in time.
+   * The point is given as coordinates, so a miss is a clean "Test failed".
    */
   async waitForPlayerAt(
     name: string,
@@ -598,22 +598,28 @@ export class E2eEnv extends BotEnv {
     options: { world?: string; within?: number; timeoutMs?: number } = {},
   ): Promise<boolean> {
     const within = options.within ?? 4;
-    const command = `execute ${options.world === undefined ? "" : `in ${options.world} `}if entity @a[name=${name},x=${at.x},y=${at.y},z=${at.z},distance=..${within}]`;
-    return await this.waitUntil(
-      async () => (await this.matches(vanillaExecute(command))) > 0,
-      options.timeoutMs ?? 5000,
+    return await this.#waitForMatch(
+      `if entity @a[name=${name},x=${at.x},y=${at.y},z=${at.z},distance=..${within}]`,
+      options,
     );
   }
 
-  /** Waits until the block at a position is the given block (`minecraft:water`); returns whether it happened in time. */
+  /** Waits until the block at a position is the given block (`minecraft:water`); returns whether it did in time. */
   async waitForBlock(
     at: { x: number; y: number; z: number },
     block: string,
     options: { world?: string; timeoutMs?: number } = {},
   ): Promise<boolean> {
-    const command = `execute ${options.world === undefined ? "" : `in ${options.world} `}if block ${at.x} ${at.y} ${at.z} ${block}`;
+    return await this.#waitForMatch(`if block ${at.x} ${at.y} ${at.z} ${block}`, options);
+  }
+
+  async #waitForMatch(
+    condition: string,
+    options: { world?: string; timeoutMs?: number },
+  ): Promise<boolean> {
+    const command = `minecraft:execute ${options.world === undefined ? "" : `in ${options.world} `}${condition}`;
     return await this.waitUntil(
-      async () => (await this.matches(vanillaExecute(command))) > 0,
+      async () => (await this.matches(command)) > 0,
       options.timeoutMs ?? 5000,
     );
   }

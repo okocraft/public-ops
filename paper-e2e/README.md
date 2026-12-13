@@ -161,7 +161,7 @@ Runs, always all four: the formatter (`oxfmt`, config shipped in the package), t
 | `named-duration` | a number in `t.pause`, `waitUntil`/`waitFor` timeouts, `ms` or `timeoutMs`: name the constant |
 | `no-try-catch` | any `try` statement in a scenario file (`try/catch`, and `try/finally` cleanup: the harness stops servers and bots itself) |
 | `no-sleep` | `sleep` / `setTimeout` (use `act`, `settle`, `waitUntil`, `t.pause`) |
-| `await-harness` | a harness call that returns a promise and is not awaited (`step`, `act`, `settle`, `waitUntil`, `say`, `teleport`, `give`, `hold`, `forceload`, `setWorldBorder`, `worldBorderSize`, `listen`, `matches`, `waitForPlayerAt`, `waitForBlock`, `lookAt`, `lookUp`, `fill`, ...) |
+| `await-harness` | a harness call that returns a promise and is not awaited (`step`, `act`, `settle`, `waitUntil`, `say`, `teleport`, `give`, `hold`, `forceload`, `setWorldBorder`, `worldBorderSize`, `listen`, `matches`, `waitForPlayerAt`, `waitForBlock`, `lookAt`, `lookUp`, `fill`, ...; the generic names such as `give`, `hold`, `listen`, `matches` and `fill` count only on `env`, `env.bot(...)` or a bot-like variable) |
 | `check-shape` | non-literal or non-kebab `key`/`title`, a key that repeats the id or another key, an `expect` that is not named conditions, a `covers` entry that is not in the plan |
 | `no-manual-error-scan` | `.errors(...)` in a scenario: the implicit check does it |
 | `no-json-evidence` | `JSON.stringify` for evidence: put the values in `observed` |
@@ -209,6 +209,16 @@ Things learned the hard way (they cost an hour each):
 - The plugin jar of a repository built with gradle-plugins v2 is the shadow jar, which `./gradlew build` produces (the plain `jar` task is disabled): after `./gradlew jar`, the old jar in `build/libs` is tested without any error. The report lists the SHA-256 of every installed jar; compare it when a result is surprising.
 - A proxy's own fallback hides a plugin's fallback: Velocity sends a kicked player to the first server of its `try` list by itself, so a "kicked players land on the fallback server" check passes without the plugin unless the fallback is a third server (`backends: ["hub", "game", "safe"]`). The control run (`--control`) showed it.
 - Tab completion is not covered: the bot's `tab_complete` request got no answer from the proxy (or from the backend) in the pilots, so a completion check has to stay manual (`UNVERIFIED`) until that is understood.
+
+## Upgrading to 0.5.0
+
+Breaking changes:
+
+- A `setupCommands` entry that the console rejects fails the scenario (it used to be ignored). Check gamerule names against the server version, and keep the plugin's own commands out of `setupCommands` (see the control run).
+- In the `E2E EVENT` lines of `e2elisten`, `world=` is the **destination** world for player and entity teleports (portals included), not the source. The line gains `player=`, `entity=` and `reason=`.
+- `ProxyEnv.grant`, `revoke` and `permission` return promises: `await` them (the lint says so).
+- The implicit `server-errors` check covers the log from the start of the server, so an error logged while a plugin enables now fails every scenario; declare an error of a third-party plugin that appears on every start (EssentialsX's "unsupported server version") in `expectedErrors` with the reason.
+- The harness's console commands are `minecraft:`-prefixed, and the bot answers every server teleport.
 
 ## Speed
 

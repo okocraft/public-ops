@@ -272,6 +272,20 @@ const cases: readonly Case[] = [
     message: /`lookUp` returns a promise/,
   },
   {
+    rule: "await-harness",
+    good: scenario(`await env.bot("Alice").lookAt(0, 0, 0);\nawait alice.lookUp();\n${CHECK}`),
+    bad: scenario(`env.bot("Alice").lookAt(0, 0, 0);\n${CHECK}`),
+    message: /`lookAt` returns a promise/,
+  },
+  {
+    rule: "await-harness",
+    good: scenario(
+      `const inventory = new Map();\ninventory.hold(1);\nrule.matches("x");\nserver.listen(80);\n${CHECK}`,
+    ),
+    bad: scenario(`alice.hold("stone");\n${CHECK}`),
+    message: /`hold` returns a promise/,
+  },
+  {
     rule: "no-try-catch",
     good: scenario(CHECK),
     bad: scenario(`try {\n await env.settle();\n} catch {}\n${CHECK}`),
