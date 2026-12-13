@@ -100,13 +100,18 @@ describe("world and teleport helpers", () => {
   });
 
   it("force-loads an area and fails when the server does not accept it", async () => {
+    // The answers of Paper 26.3: with a count for an area, and without one for a single chunk.
     const ok = scripted(() => [
-      "Marked chunks 0, 0 to 4, 4 in minecraft:overworld to be force loaded",
+      "Marked 4 chunks in minecraft:overworld from [0, 0] to [1, 1] to be force loaded",
     ]);
     await ok.env.forceload([0, 0], [64, 64], { world: "minecraft:overworld" });
     assert.deepEqual(ok.sent, [
       "minecraft:execute in minecraft:overworld run minecraft:forceload add 0 0 64 64",
     ]);
+    const single = scripted(() => [
+      "Marked chunk [0, 0] in minecraft:overworld to be force loaded",
+    ]);
+    await single.env.forceload([0, 0], [0, 0]);
     const repeat = scripted(() => ["No chunks were marked for force loading"]);
     await repeat.env.forceload([0, 0], [64, 64]);
     const bad = scripted(() => ["The specified area is too large (maximum 256, specified 1000)"]);

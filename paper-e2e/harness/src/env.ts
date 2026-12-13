@@ -36,7 +36,7 @@ const MATCH_ANSWER = /Test (passed|failed)|That position is not loaded/;
  * of the area was already force-loaded ("No chunks were marked for force loading"), which is what
  * the caller wanted. Refused: the area is too large or outside the world, or the command is unknown.
  */
-const FORCELOAD_DONE = /Marked chunks? |No chunks were marked for force loading/;
+const FORCELOAD_DONE = /Marked (?:\d+ )?chunks?\b|No chunks were marked for force loading/;
 const FORCELOAD_ANSWER = new RegExp(
   `${FORCELOAD_DONE.source}|The specified area is too large|That position is out of this world|Unknown or incomplete command`,
 );
