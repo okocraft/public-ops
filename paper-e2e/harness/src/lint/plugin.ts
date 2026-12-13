@@ -57,6 +57,37 @@ const HARNESS_ASYNC = new Set([
   "quit",
 ]);
 
+/**
+ * Asynchronous names that are also ordinary method names elsewhere (`Array#fill`, `RegExp`-style
+ * `matches`, a `listen` of some other object): only a call on the environment or on a bot counts.
+ */
+const HARNESS_ASYNC_ON_ENV_OR_BOT = new Set([
+  "fill",
+  "give",
+  "hold",
+  "forceload",
+  "setWorldBorder",
+  "worldBorderSize",
+  "listen",
+  "matches",
+  "waitForPlayerAt",
+  "waitForBlock",
+  "lookAt",
+  "lookUp",
+]);
+
+/** `env`, `env.bot("Alice")`, or a variable named like a bot (`bot`, `alice`, `aliceBot`, `player`). */
+function isEnvOrBot(receiver: Node | undefined): boolean {
+  if (receiver?.type === "CallExpression") {
+    return receiver.callee?.object?.name === "env" && receiver.callee?.property?.name === "bot";
+  }
+  const name = receiver?.name;
+  return (
+    name === "env" ||
+    (name !== undefined && /^(bot|alice|bob|carol|dave|eve|player|\w*(Bot|Player))$/i.test(name))
+  );
+}
+
 const plans = new Map<string, Plan | null>();
 
 function planOf(context: Context): Plan | null {
@@ -333,9 +364,11 @@ const rules = {
         "ExpressionStatement > CallExpression"(node: Node) {
           const method =
             node.callee?.type === "MemberExpression" ? node.callee.property?.name : undefined;
-          // `fill` is also Array#fill: only the environment's is asynchronous.
-          const isEnvFill = method === "fill" && node.callee?.object?.name === "env";
-          if (method !== undefined && (HARNESS_ASYNC.has(method) || isEnvFill)) {
+          const harnessCall =
+            method !== undefined &&
+            (HARNESS_ASYNC.has(method) ||
+              (HARNESS_ASYNC_ON_ENV_OR_BOT.has(method) && isEnvOrBot(node.callee?.object)));
+          if (method !== undefined && harnessCall) {
             context.report({ node, message: `\`${method}\` returns a promise: \`await\` it.` });
           }
         },

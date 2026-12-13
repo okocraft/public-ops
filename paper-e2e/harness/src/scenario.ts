@@ -34,8 +34,8 @@ export interface ExpectedError {
 }
 
 /**
- * Declares a scenario. Every scenario also gets an implicit check, `<id>:server-errors`: the server
- * log has no errors (other than the expected ones) from the moment the bots have joined.
+ * Declares a scenario. Every scenario also gets an implicit `<id>:server-errors` check (see
+ * `execute`): no unexpected errors in the server log from its start to the end of the scenario.
  */
 export function scenario(definition: Scenario): Scenario {
   return definition;

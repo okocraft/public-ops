@@ -1,16 +1,30 @@
 export {
+  blockDigPacket,
+  blockPlacePacket,
   JoinRefused,
+  offlineUuid,
   plainText,
   TestBot,
+  trackWeather,
   chooseClientVersion,
   DEFAULT_RECORDED_PACKETS,
+  type BlockFace,
   type BotSpec,
+  type ItemStack,
   type ParticleEvent,
   type ReceivedSummary,
   type SoundEvent,
 } from "./bot.ts";
-export { BotEnv, E2eEnv } from "./env.ts";
-export { parseHelperLine, toPosition } from "./helper-log.ts";
+export { blockCentre, BotEnv, E2eEnv } from "./env.ts";
+export {
+  parseEvents,
+  parseHelperLine,
+  toEvent,
+  toPosition,
+  type HelperEvent,
+  type HelperLine,
+  type PlayerPosition,
+} from "./helper-log.ts";
 export { DEFAULT_JVM_ARGS, KNOWN_SERVER_NOISE, PaperServer, serverProperties } from "./paper.ts";
 export { Recorder, type CheckDetail } from "./recorder.ts";
 export { runScenarios } from "./runner.ts";
@@ -33,3 +47,4 @@ export {
 } from "./download.ts";
 export { cdsArchivePath, createSlot, removeSlot, slotDir, warmUp } from "./slots.ts";
 export { loadConfig, parseConfig, type ResolvedConfig, type RawConfig } from "./config.ts";
+export { SetupCommandRejected } from "./setup-commands.ts";

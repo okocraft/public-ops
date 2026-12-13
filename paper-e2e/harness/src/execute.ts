@@ -14,8 +14,9 @@ interface Runnable<E> {
 
 /**
  * Runs the body of a scenario on a started environment whose bots have joined: `setup`, `run`, and
- * the implicit check that no server logged an error from the moment the bots joined on. A throw is
- * recorded as a FAIL (the scenario aborted), never skipped.
+ * the implicit check that no server logged an error from the start of its log on (so an error of
+ * the plugin's `onEnable` counts, which happens before any bot joins). A throw is recorded as a FAIL
+ * (the scenario aborted), never skipped.
  */
 export async function execute<E extends BotEnv>(
   env: E,
@@ -23,7 +24,6 @@ export async function execute<E extends BotEnv>(
   recorder: Recorder,
   plan: Plan | null = null,
 ): Promise<void> {
-  const marks = env.logs.map((log) => log.mark());
   const t = new ScenarioContext(recorder, scenario.id, plan?.get(scenario.id)?.covers ?? []);
   try {
     await scenario.setup?.(env);
@@ -35,11 +35,11 @@ export async function execute<E extends BotEnv>(
   }
   const expected = scenario.expectedErrors ?? [];
   const errors = env.logs
-    .flatMap((log, index) => log.errors(marks[index] ?? 0))
+    .flatMap((log) => log.errors())
     .filter((line) => !expected.some((e) => e.pattern.test(line)));
   t.check({
     key: "server-errors",
-    title: "The server log has no errors during the scenario",
+    title: "The server log has no errors from the start of the server to the end of the scenario",
     observed: { errors },
     expect: { "no ERROR or FATAL line": errors.length === 0 },
   });
