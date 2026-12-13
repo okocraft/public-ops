@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { EventEmitter } from "node:events";
+import type { Bot } from "mineflayer";
 import {
   blockDigPacket,
   blockPlacePacket,
@@ -10,6 +11,8 @@ import {
   plainText,
   trackWeather,
   suppressMovement,
+  TestBot,
+  trackDeath,
   type RawClient,
 } from "./bot.ts";
 
@@ -162,3 +165,113 @@ function fakeClientWithData() {
     receiveData: (name: string, data: unknown) => emitter.emit("packet", data, { name }),
   };
 }
+
+/** A mineflayer bot reduced to what the player actions use; every packet it writes is recorded as it reaches the wire. */
+function fakeMineflayer() {
+  const wire: { name: string; params: Record<string, unknown> }[] = [];
+  const client = new EventEmitter() as EventEmitter & {
+    write: (name: string, params: unknown) => void;
+  };
+  client.write = (name, params) => {
+    wire.push({ name, params: params as Record<string, unknown> });
+  };
+  const bot = new EventEmitter() as EventEmitter & Record<string, unknown>;
+  const position = {
+    x: 1.5,
+    y: -60,
+    z: 2.5,
+    offset(dx: number, dy: number, dz: number) {
+      return { x: this.x + dx, y: this.y + dy, z: this.z + dz };
+    },
+  };
+  Object.assign(bot, {
+    _client: client,
+    entity: { position, yaw: 0, pitch: 0 },
+    swingArm: (hand: string) => client.write("arm_animation", { hand }),
+    activateItem: () => client.write("use_item", { hand: 0 }),
+    // like mineflayer with `force`: only the local rotation changes, nothing is written
+    lookAt: () => {
+      const entity = bot["entity"] as { yaw: number; pitch: number };
+      entity.yaw = 0;
+      entity.pitch = -Math.PI / 4;
+      return Promise.resolve();
+    },
+    look: (yaw: number, pitch: number) => {
+      const entity = bot["entity"] as { yaw: number; pitch: number };
+      entity.yaw = yaw;
+      entity.pitch = pitch;
+      return Promise.resolve();
+    },
+  });
+  return { bot: bot as unknown as Bot, wire, client };
+}
+
+describe("TestBot player actions", () => {
+  it("sends the click packets of a right click on a face, and swings", () => {
+    const { bot, wire } = fakeMineflayer();
+    const testBot = TestBot.attach("Alice", bot);
+    testBot.rightClickBlock(3, -61, 4, { face: "north" });
+    assert.deepEqual(
+      wire.map((packet) => packet.name),
+      ["block_place", "arm_animation"],
+    );
+    assert.equal(wire[0]?.params["direction"], 2);
+    testBot.rightClickBlock(0, 0, 0);
+    assert.notEqual(wire[2]?.params["sequence"], wire[0]?.params["sequence"]);
+  });
+
+  it("sends the break packet of a left click, without waiting", () => {
+    const { bot, wire } = fakeMineflayer();
+    TestBot.attach("Alice", bot).leftClickBlock(1, 2, 3);
+    assert.deepEqual(
+      wire.map((packet) => packet.name),
+      ["block_dig"],
+    );
+  });
+
+  it("uses the held item and swings the arm", () => {
+    const { bot, wire } = fakeMineflayer();
+    const testBot = TestBot.attach("Alice", bot);
+    testBot.useHeldItem();
+    testBot.swingArm();
+    assert.deepEqual(
+      wire.map((packet) => packet.name),
+      ["use_item", "arm_animation"],
+    );
+  });
+
+  it("tells the server where the bot looks, although other rotation packets are dropped", async () => {
+    const { bot, wire, client } = fakeMineflayer();
+    const testBot = TestBot.attach("Alice", bot);
+    await testBot.lookAt(5, -60, 5);
+    await testBot.lookUp();
+    assert.deepEqual(
+      wire.map((packet) => packet.name),
+      ["look", "look"],
+    );
+    client.write("look", { from: "physics" });
+    assert.equal(wire.length, 2);
+  });
+
+  it("counts only its own death, and forgets it on clear", () => {
+    const { bot } = fakeMineflayer();
+    const testBot = TestBot.attach("Alice", bot);
+    assert.equal(testBot.died, false);
+    testBot.messages.push({ at: 0, text: "Bob was slain", translate: "death.attack.mob" });
+    testBot.packets.push({ at: 0, name: "death_combat_event", data: { playerId: 99 } });
+    assert.equal(testBot.died, false);
+    (bot as unknown as EventEmitter).emit("death");
+    assert.equal(testBot.died, true);
+    testBot.clear();
+    assert.equal(testBot.died, false);
+  });
+});
+
+describe("trackDeath", () => {
+  it("sets on the death event", () => {
+    const emitter = new EventEmitter();
+    const state = trackDeath(emitter as unknown as Bot);
+    emitter.emit("death");
+    assert.equal(state.died, true);
+  });
+});

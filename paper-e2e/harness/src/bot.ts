@@ -248,6 +248,8 @@ export class TestBot {
   #bot: Bot | null = null;
   #sequence = 1000;
   #weather: WeatherLevels = { rain: 0, thunder: 0 };
+  #death: DeathState = { died: false };
+  #rotating = false;
 
   constructor(options: TestBotOptions) {
     this.username = options.username;
@@ -340,6 +342,20 @@ export class TestBot {
     return id;
   }
 
+  /**
+   * A bot around an already connected mineflayer bot, for tests of the player actions (the
+   * connection logic of {@link join} is not run). The movement filter is installed as on a real bot.
+   */
+  static attach(username: string, bot: Bot): TestBot {
+    const testBot = new TestBot({ username, version: "test" });
+    testBot.#bot = bot;
+    // oxlint-disable-next-line no-underscore-dangle -- mineflayer only exposes the raw protocol client as `_client`
+    const client = bot._client as unknown as RawClient;
+    testBot.#death = trackDeath(bot);
+    suppressMovement(client, () => testBot.#rotating);
+    return testBot;
+  }
+
   /** The underlying mineflayer bot, for interactions the wrapper does not cover. */
   get raw(): Bot {
     if (this.#bot === null) {
@@ -362,9 +378,10 @@ export class TestBot {
     const recorded = this.#options.recordPackets ?? DEFAULT_RECORDED_PACKETS;
 
     this.#weather = trackWeather(client);
+    this.#death = trackDeath(bot);
     bot.once("login", () => {
       bot.physicsEnabled = false;
-      suppressMovement(client);
+      suppressMovement(client, () => this.#rotating);
     });
     bot.on("message", (message) => {
       const json = message.json as { translate?: unknown } | undefined;
@@ -542,15 +559,37 @@ export class TestBot {
     this.raw.activateItem();
   }
 
-  /** Turns the bot's view towards a point of the world. */
+  /**
+   * Turns the bot's view towards a point of the world, and tells the server with a `look` packet
+   * (mineflayer only turns its own client when the physics, which the harness disables, are off, and
+   * the bot's other rotation packets are dropped). A rotation is read by the server from
+   * `use_item` (right-click in the air) and from the next look packet, not from a block click.
+   */
   async lookAt(x: number, y: number, z: number): Promise<void> {
     const here = this.raw.entity.position;
     await this.raw.lookAt(here.offset(x - here.x, y - here.y, z - here.z), true);
+    this.#sendRotation();
   }
 
-  /** Looks straight up, where an arm swing hits no block. */
+  /** Looks straight up, where an arm swing hits no block; the server is told, see {@link lookAt}. */
   async lookUp(): Promise<void> {
     await this.raw.look(0, Math.PI / 2, true);
+    this.#sendRotation();
+  }
+
+  #sendRotation(): void {
+    const { yaw, pitch } = this.raw.entity;
+    this.#rotating = true;
+    try {
+      this.#client.write("look", {
+        yaw: (180 / Math.PI) * (Math.PI - yaw),
+        pitch: (180 / Math.PI) * -pitch,
+        onGround: true,
+        flags: { onGround: true, hasHorizontalCollision: false },
+      });
+    } finally {
+      this.#rotating = false;
+    }
   }
 
   /** Swings the main arm (a left click; into the air when nothing is in reach, or after {@link lookUp}). */
@@ -558,12 +597,12 @@ export class TestBot {
     this.raw.swingArm("right");
   }
 
-  /** Whether the server showed the bot a death since the last `clear`: a death screen packet or a `death.` message. */
+  /**
+   * Whether this bot died since the last `clear()` (mineflayer's own `death` event, so another
+   * player's death broadcast does not count, and it works with any `recordPackets`).
+   */
   get died(): boolean {
-    return (
-      this.packets.some((packet) => /death|combat_kill/.test(packet.name)) ||
-      this.messages.some((message) => message.translate?.startsWith("death.") === true)
-    );
+    return this.#death.died;
   }
 
   /** Polls until `predicate` holds or `timeoutMs` passes. Returns whether it held. */
@@ -583,6 +622,7 @@ export class TestBot {
   }
 
   clear(): void {
+    this.#death.died = false;
     this.messages.length = 0;
     this.packets.length = 0;
   }
@@ -601,7 +641,11 @@ export class TestBot {
  * click after `env.teleport` would be refused silently and look like a plugin cancelling it.
  * Move bots with server-side teleports (`tp`) instead of walking.
  */
-export function suppressMovement(client: RawClient): void {
+export function suppressMovement(
+  client: RawClient,
+  /** True while the bot itself sends a rotation on purpose (`lookAt`, `lookUp`): `look` passes then. */
+  rotating: () => boolean = () => false,
+): void {
   const write = client.write.bind(client);
   const dropped: ReadonlySet<string> = new Set(["position", "position_look", "look", "flying"]);
   // The `packet` event is emitted before the named event that mineflayer answers from, so the
@@ -618,8 +662,29 @@ export function suppressMovement(client: RawClient): void {
       write(name, params);
       return;
     }
+    if (name === "look" && rotating()) {
+      write(name, params);
+      return;
+    }
     if (!dropped.has(name)) {
       write(name, params);
     }
   };
+}
+
+/** Whether the bot itself was shown to die: mineflayer's own `death` event, not a message about another player. */
+export interface DeathState {
+  died: boolean;
+}
+
+/**
+ * Remembers whether this bot died (health reached 0), whatever packets are recorded. The chat
+ * broadcast of another player's death must not count, so the chat is not consulted.
+ */
+export function trackDeath(bot: Pick<Bot, "on">): DeathState {
+  const state: DeathState = { died: false };
+  bot.on("death", () => {
+    state.died = true;
+  });
+  return state;
 }

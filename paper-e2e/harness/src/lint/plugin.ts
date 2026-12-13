@@ -55,6 +55,17 @@ const HARNESS_ASYNC = new Set([
   "waitForServer",
   "join",
   "quit",
+  "give",
+  "hold",
+  "forceload",
+  "setWorldBorder",
+  "worldBorderSize",
+  "listen",
+  "matches",
+  "waitForPlayerAt",
+  "waitForBlock",
+  "lookAt",
+  "lookUp",
 ]);
 
 const plans = new Map<string, Plan | null>();

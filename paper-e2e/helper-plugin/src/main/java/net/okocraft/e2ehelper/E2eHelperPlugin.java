@@ -17,7 +17,9 @@ import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityEvent;
+import org.bukkit.event.entity.EntityTeleportEvent;
 import org.bukkit.event.player.PlayerEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
@@ -189,8 +191,8 @@ public final class E2eHelperPlugin extends JavaPlugin {
      * The {@code EVENT} fields of one call: {@code name}, {@code cancelled} (when cancellable),
      * {@code entity} (the actor's type, unless the event is a player event) and {@code player} (the actor, when it is a player), {@code world} (its
      * namespaced key) and {@code reason} (an enum such as the portal create reason or teleport cause).
-     * Everything beyond the name is read through the getters the event class has, so an event
-     * without them just prints less.
+     * Everything beyond the name is read through the getters the event class has (best effort: an
+     * event without them prints less, and the world of a teleport is its destination).
      */
     private static String describe(Class<?> declared, Event event) {
         StringBuilder fields = new StringBuilder("name=" + event.getClass().getSimpleName());
@@ -216,7 +218,7 @@ public final class E2eHelperPlugin extends JavaPlugin {
         if (actor instanceof Player player) {
             fields.append(" player=").append(token(player.getName()));
         }
-        World world = call(declared, event, "getWorld") instanceof World found ? found : actor == null ? null : actor.getWorld();
+        World world = worldOf(declared, event, actor);
         if (world != null) {
             fields.append(" world=").append(token(world.getKey().toString()));
         }
@@ -227,6 +229,27 @@ public final class E2eHelperPlugin extends JavaPlugin {
             }
         }
         return fields.toString();
+    }
+
+    /**
+     * The world an event is about. For a teleport (player or entity, portals included) it is the
+     * destination, because a log line that names the source would hide where the actor went;
+     * otherwise the event's own {@code getWorld()}, then the actor's world.
+     */
+    private static World worldOf(Class<?> declared, Event event, Entity actor) {
+        Location to = null;
+        if (event instanceof PlayerTeleportEvent teleport) {
+            to = teleport.getTo();
+        } else if (event instanceof EntityTeleportEvent teleport) {
+            to = teleport.getTo();
+        }
+        if (to != null && to.getWorld() != null) {
+            return to.getWorld();
+        }
+        if (call(declared, event, "getWorld") instanceof World found) {
+            return found;
+        }
+        return actor == null ? null : actor.getWorld();
     }
 
     /** Calls a public no-argument getter of the declared event class; {@code null} when there is none or it fails. */

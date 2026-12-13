@@ -9,7 +9,7 @@ import {
 } from "./helper-log.ts";
 import { permissionCommand, runLuckPerms, type PermissionValue } from "./permissions.ts";
 import { PaperServer, type PaperServerOptions } from "./paper.ts";
-import { runSetupCommands } from "./setup-commands.ts";
+import { PAPER_SENTINEL, runSetupCommands } from "./setup-commands.ts";
 import { sleep } from "./text.ts";
 import { vanilla } from "./vanilla.ts";
 
@@ -33,8 +33,13 @@ export interface E2eEnvOptions {
 /** The console's answer to a `worldborder` command that took effect (or changed nothing). */
 const BORDER_ANSWER = /Set the|Nothing changed/;
 
-/** The console's answer to `forceload add`. */
-const FORCELOAD_ANSWER = /Marked|already|Could not|outside of the world/;
+/**
+ * The console's answers to `forceload add`: it marked chunks, or none were new (vanilla's "No chunks
+ * were marked for force loading": the area was already loaded, which is what the caller wanted).
+ */
+const FORCELOAD_DONE = /Marked chunk|No chunks were marked for force loading/;
+const FORCELOAD_ANSWER =
+  /Marked chunk|No chunks were marked|too large|not loaded|outside|Incorrect|Unknown/i;
 
 /**
  * The position of the middle of a block, as `env.teleport(name, x, y, z)` puts a player there:
@@ -285,7 +290,7 @@ export class E2eEnv extends BotEnv {
     }
     this.server.writeFiles(options.files ?? {});
     await this.server.start();
-    await runSetupCommands(this.server, options.setupCommands ?? []);
+    await runSetupCommands(this.server, options.setupCommands ?? [], PAPER_SENTINEL);
   }
 
   /**
@@ -495,7 +500,7 @@ export class E2eEnv extends BotEnv {
       vanilla(`forceload add ${from[0]} ${from[1]} ${to[0]} ${to[1]}`, options.world),
       FORCELOAD_ANSWER,
     );
-    if (!answer.some((line) => /Marked|already/.test(line))) {
+    if (!answer.some((line) => FORCELOAD_DONE.test(line))) {
       throw new Error(
         `forceload ${from.join(" ")} ${to.join(" ")} was not accepted: ${answer.join(" | ")}`,
       );
@@ -573,7 +578,8 @@ export class E2eEnv extends BotEnv {
       const count = /count: (\d+)/i.exec(passed)?.[1];
       return count === undefined ? 1 : Number(count);
     }
-    if (lines.some((line) => line.includes("Test failed"))) {
+    // A block test on an unloaded chunk is answered with this error: nothing matches there (yet).
+    if (lines.some((line) => /Test failed|That position is not loaded/.test(line))) {
       return 0;
     }
     throw new Error(

@@ -444,12 +444,20 @@ function jarLines(installed: readonly { role: string; name: string; sha256: stri
 }
 
 /**
- * Removes what an earlier run left in the report directory (the console logs of scenarios that may
- * since have been removed or renamed, and the old report), so that it holds this run only.
+ * Removes the console logs (`logs/*.log`) that an earlier run wrote, so that the report directory
+ * holds the logs of the scenarios that exist now. Only the harness's own log files go: a report
+ * of another run (a control run may share the directory) and anything else stay, because the
+ * report files are overwritten when this run ends.
  */
 export function cleanReport(out: string): void {
-  for (const name of ["logs", "report.md", "results.json"]) {
-    rmSync(join(out, name), { recursive: true, force: true });
+  const logs = join(out, "logs");
+  if (!existsSync(logs)) {
+    return;
+  }
+  for (const name of readdirSync(logs)) {
+    if (name.endsWith(".log")) {
+      rmSync(join(logs, name), { force: true });
+    }
   }
 }
 
@@ -474,7 +482,9 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
   const selected = select(all, options.only);
 
   const out = resolve(options.out ?? join(config.dir, ".e2e", "report"));
-  cleanReport(out);
+  if (options.only.length === 0) {
+    cleanReport(out); // a partial run keeps the logs of the scenarios it does not run
+  }
   const recorder = await runScenarios(selected as Scenario[], {
     parallel: options.parallel,
     basePort: options.basePort,
@@ -541,7 +551,9 @@ async function runProxyProject(config: ResolvedConfig, options: RunOptions): Pro
   const all = await loadPlatformScenarios(config);
   const selected = select(all, options.only) as ProxyScenario[];
   const out = resolve(options.out ?? join(config.dir, ".e2e", "report"));
-  cleanReport(out);
+  if (options.only.length === 0) {
+    cleanReport(out);
+  }
   const recorder = await runProxyScenarios(selected, {
     proxyDir: proxy.dir,
     backendDir: backend.dir,

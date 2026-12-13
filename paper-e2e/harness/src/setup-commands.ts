@@ -29,15 +29,45 @@ export interface CommandConsole {
 }
 
 /**
+ * A console that answers in order: a command sent after another is answered after it. The sentinel
+ * command is a harmless one that always prints a line matching `pattern`; once that line is there,
+ * the answer to the command before it is complete, however slow the server is.
+ */
+export interface OrderedConsole {
+  mark(): number;
+  command(command: string): void;
+  waitForLog(pattern: RegExp, timeoutMs: number, from: number): Promise<string>;
+  since(mark: number): string[];
+}
+
+/** The sentinel of a Paper console: vanilla's `time query` always answers `The time is ...`. */
+export const PAPER_SENTINEL = { command: "minecraft:time query daytime", pattern: /The time is/ };
+
+/** How long a command's answer may take before the scenario is aborted. */
+const SENTINEL_TIMEOUT_MS = 10_000;
+
+/**
  * Runs the setup commands one after the other and throws {@link SetupCommandRejected} for the first
  * one the console rejects. A command that answers nothing is accepted (many succeed silently).
+ * With a `sentinel` the answer of each command ends at the sentinel's answer; without one, a fixed
+ * window after the command is read (a late answer may then be missed).
  */
 export async function runSetupCommands(
-  console: CommandConsole,
+  console: CommandConsole | (CommandConsole & OrderedConsole),
   commands: readonly string[],
+  sentinel?: { command: string; pattern: RegExp },
 ): Promise<void> {
   for (const command of commands) {
-    const answer = await console.run(command, ANSWER_WINDOW_MS);
+    let answer: string[];
+    if (sentinel !== undefined && "waitForLog" in console) {
+      const mark = console.mark();
+      console.command(command);
+      console.command(sentinel.command);
+      await console.waitForLog(sentinel.pattern, SENTINEL_TIMEOUT_MS, mark);
+      answer = console.since(mark);
+    } else {
+      answer = await console.run(command, ANSWER_WINDOW_MS);
+    }
     if (answer.some((line) => REJECTED_COMMAND.test(line))) {
       throw new SetupCommandRejected(command, answer);
     }

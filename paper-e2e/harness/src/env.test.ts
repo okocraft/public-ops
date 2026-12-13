@@ -100,7 +100,9 @@ describe("world and teleport helpers", () => {
     assert.deepEqual(ok.sent, [
       "minecraft:execute in minecraft:overworld run minecraft:forceload add 0 0 64 64",
     ]);
-    const bad = scripted(() => ["Could not force load: outside of the world"]);
+    const repeat = scripted(() => ["No chunks were marked for force loading"]);
+    await repeat.env.forceload([0, 0], [64, 64]);
+    const bad = scripted(() => ["The specified area is too large (maximum 256, specified 1000)"]);
     await assert.rejects(bad.env.forceload([0, 0], [1, 1]), /was not accepted/);
   });
 
@@ -206,6 +208,15 @@ describe("env.matches", () => {
     assert.equal(
       sent[0],
       "minecraft:execute in minecraft:the_nether if entity @a[name=A,x=0,y=-60,z=0,distance=..4]",
+    );
+  });
+
+  it("treats a block test on an unloaded chunk as not (yet) matching", async () => {
+    const { env } = scripted(() => ["That position is not loaded"]);
+    assert.equal(await env.matches("execute if block 99999 0 0 stone"), 0);
+    assert.equal(
+      await env.waitForBlock({ x: 99999, y: 0, z: 0 }, "stone", { timeoutMs: 100 }),
+      false,
     );
   });
 

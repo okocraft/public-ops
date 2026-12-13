@@ -63,18 +63,19 @@ describe("a crash in a control run", () => {
 });
 
 describe("cleanReport", () => {
-  it("removes the logs and the report of the previous run and keeps other files", () => {
+  it("removes the console logs of an earlier run and nothing else", () => {
     const out = mkdtempSync(join(tmpdir(), "e2e-report-"));
     mkdirSync(join(out, "logs"));
     writeFileSync(join(out, "logs", "OP-OLD.log"), "stale");
-    writeFileSync(join(out, "report.md"), "old");
+    writeFileSync(join(out, "logs", "keep.txt"), "mine");
+    writeFileSync(join(out, "report.md"), "previous report");
     writeFileSync(join(out, "results.json"), "[]");
     writeFileSync(join(out, "notes.txt"), "mine");
     cleanReport(out);
-    assert.ok(!existsSync(join(out, "logs")));
-    assert.ok(!existsSync(join(out, "report.md")));
-    assert.ok(!existsSync(join(out, "results.json")));
-    assert.ok(existsSync(join(out, "notes.txt")));
+    assert.ok(!existsSync(join(out, "logs", "OP-OLD.log")));
+    for (const kept of ["logs/keep.txt", "report.md", "results.json", "notes.txt"]) {
+      assert.ok(existsSync(join(out, kept)), kept);
+    }
     cleanReport(join(out, "missing")); // nothing to clean is fine
   });
 });
