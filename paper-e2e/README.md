@@ -35,7 +35,7 @@ What makes a repository need nothing else:
 - The package ships `npm-shrinkwrap.json`, so its dependency tree is the same on every `npx` call.
 - `.e2e/` (the server, the cache and the report) ignores itself in Git.
 
-`run` does everything: resolves the versions, downloads and caches Paper (SHA-256 verified; the build the project compiles against), installs the helper plugin, ViaVersion/ViaBackwards when the bot library cannot speak the version, the dependencies and your jars, runs each scenario on a fresh server and writes the report. It exits with 1 when a check fails or is `UNVERIFIED` (nobody saw it: decide it, do not skip it).
+`run` does everything: resolves the versions, downloads and caches Paper (SHA-256 verified; the build the project compiles against), installs the helper plugin, ViaVersion/ViaBackwards when the bot library cannot speak the version, the dependencies and your jars, runs each scenario on a fresh server and writes the report. It exits with 1 when a check fails or is `UNVERIFIED` (nobody saw it: decide it). A scenario with `skip` is the one sanctioned way to park an undecided behavior (see "Undecided behavior").
 
 ### `e2e/e2e.config.json`
 
@@ -80,14 +80,14 @@ Unknown keys are an error. Everything except the jar globs is resolved before an
 ### Commands
 
 ```
-paper-e2e run [--only <id>]... [--parallel <n>] [--control] [--java <path>] [--out <dir>] [--base-port <port>] [--record-packets <re>] [--no-cds] [--refresh]
+paper-e2e run [--only <id>]... [--include-skipped] [--parallel <n>] [--control] [--java <path>] [--out <dir>] [--base-port <port>] [--record-packets <re>] [--no-cds] [--refresh]
 paper-e2e check [--fix]
 paper-e2e typecheck
 paper-e2e init [--dir e2e] [--platform paper|velocity] [--minecraft <v>] [--backend-minecraft <v>] [--plugin-name <name>]
 ```
 
 - `init` can be run from the repository root or from inside `e2e/`: it walks up to the folder with `gradle/libs.versions.toml` (then `settings.gradle[.kts]`, then `.git`) and writes `e2e/` there. A catalog without a `paper` entry in `[versions]` is an error that names the file it read; pass `--minecraft <version>` then.
-- `--only <id>` re-runs just that scenario after a fix.
+- `--only <id>` re-runs just that scenario after a fix. It also runs a skipped scenario (see "Undecided behavior"); `--include-skipped` runs all skipped scenarios. Their results are reported but never count: the report says "skipped scenario, not counted" and they cannot change the exit code.
 - `--parallel <n>` runs n scenarios at once, each on its own copy of the server and its own ports; use at most one worker per CPU core (a Paper server takes 1 GB, a proxy scenario starts one Paper per backend).
 - Every scenario gets free ports from the operating system, so runs of several repositories (or several worktrees) on one machine never clash. `--base-port <port>` fixes the port of the first server instead (worker `n` uses `port + n`; a proxy worker uses `port + 10 * n`).
 - `--control` installs **without** the plugin under test. Its checks are expected to FAIL; that is the evidence that they can. The report says so at the top. The exit code is 0 only when every scenario has a check that FAILED (a scenario that passes without the plugin proves nothing). A scenario that crashed (threw: its result is `<id>:crash`) does not count as one that failed a check, locally and in CI alike, and the message says so: make the scenario run without the plugin, so that its checks fail instead of the scenario aborting. The shared workflow runs it after the normal run.
@@ -147,6 +147,26 @@ export default scenario({
 - `env.act` clears the buffers of **all** bots, not only the acting one, so read what another bot received before the next `act`; `env.say` and `env.sayUntil` clear only the bot that speaks. `t.check` renders `observed` at once; `t.checkAbsent` renders what `observe` returned when the scenario ends, so `observe` must return plain copies (counts, `[...bot.messages]`, `bot.received().messages`), not a live view such as `bot.messages` or the `received()` object.
 - Keep the plugin's own commands out of `setupCommands`: under `--control` the plugin is not installed, so they are rejected as unknown and the scenario crashes (a crash is not a failed check).
 
+### Undecided behavior: write the expected behavior and skip it
+
+When the plugin does something and nobody has decided yet whether that is a bug, do not weaken the scenario to match it and do not leave it failing. Write the scenario with the behavior you consider **correct** and add `skip` with the question for the owner:
+
+```ts
+export default scenario({
+  id: "BT-007",
+  title: "A second /hug within the cooldown is refused",
+  skip: "Owner: /hug during the cooldown still hugs (no refusal). Bug, or intended?",
+  async run(env, t) { /* ... the correct behavior ... */ },
+});
+```
+
+- `skip` is a non-empty string literal (the lint rule `skip-reason` enforces it); `proxyScenario` takes it too.
+- A skipped scenario is not run (no server starts for it) and does not fail the run. It is not PASS, FAIL or UNVERIFIED: the console summary and the report count it as `SKIPPED`, and the report lists it with its reason in a "Skipped (undecided)" section at the top (`results.json` has a `SKIPPED` result `<id>:skipped` with `skipReason`).
+- `paper-e2e check` still type-checks and lints it, and the plan item it belongs to stays covered, so the plan check passes.
+- `run --control` ignores skipped scenarios in its every-scenario-must-fail gate.
+- To investigate, `run --only <id>` or `run --include-skipped` runs it. The results are reported with their real status and marked "skipped scenario, not counted"; they never affect the exit code.
+- The owner decides, and the skip goes away: remove `skip` (the plugin is fixed, or the scenario is right), change the expectation to the accepted behavior (then remove `skip`), or delete the scenario and its plan item. A skip is not a place to park a flaky or broken scenario: those stay failing.
+
 A proxy scenario uses `proxyScenario` with `backends: ["hub", "game"]` (the first one is where players join), `files` (written under the proxy directory) and `setupCommands`; `env` is a `ProxyEnv`.
 
 ### Static checks: `paper-e2e check`
@@ -156,6 +176,7 @@ Runs, always all four: the formatter (`oxfmt`, config shipped in the package), t
 | Rule | Catches |
 | --- | --- |
 | `scenario-id` | an `id` that is not a plan item, or a file not named after it |
+| `skip-reason` | a `skip` that is not a non-empty string literal |
 | `scenario-export` | a file that does not `export default scenario({ ... })` |
 | `absent-control` | a `checkAbsent` whose `control` is not a check of the file, or without `window: { ms, reason }` |
 | `named-duration` | a number in `t.pause`, `waitUntil`/`waitFor` timeouts, `ms` or `timeoutMs`: name the constant |

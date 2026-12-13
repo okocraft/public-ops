@@ -301,6 +301,29 @@ const rules = {
     },
   },
 
+  /** A skipped scenario says why: the reason is what the owner reads in the report. */
+  "skip-reason": {
+    create(context: Context) {
+      return {
+        CallExpression(node: Node) {
+          const definition = scenarioDefinition(node);
+          const skip = definition === undefined ? undefined : propertyNamed(definition, "skip");
+          if (skip === undefined) {
+            return;
+          }
+          const reason = stringLiteral(asNode(skip.value));
+          if (reason === undefined || reason.trim() === "") {
+            context.report({
+              node: skip,
+              message:
+                "`skip` must be a non-empty string literal that says what the owner has to decide (and why the scenario expects the behavior it does).",
+            });
+          }
+        },
+      };
+    },
+  },
+
   /** A scenario file default-exports exactly the result of scenario()/proxyScenario(). */
   "scenario-export": {
     create(context: Context) {

@@ -13,7 +13,7 @@ import {
 import { basename, join, resolve } from "node:path";
 import { chooseClientVersion } from "./bot.ts";
 import type { ResolvedConfig } from "./config.ts";
-import type { CheckResult, Recorder } from "./recorder.ts";
+import { Recorder, type CheckResult } from "./recorder.ts";
 import {
   downloadHangarPlugin,
   downloadLuckPerms,
@@ -26,6 +26,7 @@ import { loadPlan } from "./plan.ts";
 import { PACKAGE_ROOT } from "./self-resolution.ts";
 import { runProxyScenarios } from "./proxy-runner.ts";
 import { runScenarios } from "./runner.ts";
+import { assertSkipReasons, skipPlan, withSkipped } from "./skip.ts";
 import type { AnyScenario, ProxyScenario, Scenario } from "./scenario.ts";
 
 export interface RunOptions {
@@ -33,6 +34,8 @@ export interface RunOptions {
   /** Report directory; default `<config dir>/.e2e/report`. */
   readonly out?: string;
   readonly only: readonly string[];
+  /** Also run the skipped scenarios (`skip: "..."`), for investigation; their results never count. */
+  readonly includeSkipped?: boolean;
   readonly parallel: number;
   /** Port of the first server; without it every scenario gets a free port. */
   readonly basePort?: number | undefined;
@@ -265,6 +268,7 @@ async function loadScenarios(files: readonly string[]): Promise<AnyScenario[]> {
     }
     scenarios.push(loaded.default as Scenario);
   }
+  assertSkipReasons(scenarios);
   const seen = new Set<string>();
   for (const scenario of scenarios) {
     if (seen.has(scenario.id)) {
@@ -375,7 +379,10 @@ export function vacuousScenarios(results: readonly CheckResult[]): string[] {
   const failing = new Set(
     results.filter((r) => r.status === "FAIL" && !r.id.endsWith(":crash")).map(scenarioOf),
   );
-  return [...new Set(results.map(scenarioOf))].filter((id) => !failing.has(id));
+  // A skipped scenario is not part of the gate: its behavior is undecided.
+  return [...new Set(results.filter((r) => r.skipReason === undefined).map(scenarioOf))].filter(
+    (id) => !failing.has(id),
+  );
 }
 
 function scenarioOf(result: CheckResult): string {
@@ -399,7 +406,8 @@ export function crashedScenarios(results: readonly CheckResult[]): string[] {
 export function exitCode(results: readonly CheckResult[], control: boolean): number {
   if (!control) {
     // An UNVERIFIED result is something nobody saw: it fails the run so that it is decided, not skipped.
-    return results.some((r) => r.status !== "PASS") ? 1 : 0;
+    // The results of a skipped scenario never count.
+    return results.some((r) => r.skipReason === undefined && r.status !== "PASS") ? 1 : 0;
   }
   const vacuous = vacuousScenarios(results);
   if (vacuous.length > 0) {
@@ -480,6 +488,30 @@ function writeReport(out: string, header: string, recorder: Recorder, control: b
   return exitCode(recorder.results, control);
 }
 
+/**
+ * Starts the scenarios that are not skipped (and the skipped ones that were asked for), and returns
+ * the results of all selected scenarios: a skipped scenario that was not started is a SKIPPED result.
+ */
+export async function runWithSkips<T extends AnyScenario>(
+  selected: readonly T[],
+  options: RunOptions,
+  start: (run: T[]) => Promise<Recorder>,
+): Promise<Recorder> {
+  const { run, investigated } = skipPlan(selected, {
+    includeSkipped: options.includeSkipped ?? false,
+    only: options.only,
+  });
+  for (const scenario of investigated) {
+    console.log(
+      `Running ${scenario.id} for investigation: it is skipped (${scenario.skip}), so its results are not counted.`,
+    );
+  }
+  const started = run.length === 0 ? [] : (await start(run)).results;
+  const recorder = new Recorder();
+  recorder.append(withSkipped(selected, started));
+  return recorder;
+}
+
 /** Runs the project's scenarios and writes `report.md` and `results.json`. Returns the exit code. */
 export async function runProject(config: ResolvedConfig, options: RunOptions): Promise<number> {
   if (config.platform === "velocity") {
@@ -491,19 +523,21 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
   const selected = select(all, options.only);
 
   const out = prepareReportDir(config, options);
-  const recorder = await runScenarios(selected as Scenario[], {
-    parallel: options.parallel,
-    basePort: options.basePort,
-    cds: options.cds,
-    env: {
-      server: { dir: prepared.dir, java: options.java },
-      clientVersion: prepared.clientVersion,
-      resetPaths: ["plugins/E2EHelper", ...config.reset],
-      ...(options.recordPackets === undefined ? {} : { recordPackets: options.recordPackets }),
-    },
-    logDir: join(out, "logs"),
-    plan: loadPlan(config.plan),
-  });
+  const recorder = await runWithSkips(selected as Scenario[], options, (run) =>
+    runScenarios(run, {
+      parallel: options.parallel,
+      basePort: options.basePort,
+      cds: options.cds,
+      env: {
+        server: { dir: prepared.dir, java: options.java },
+        clientVersion: prepared.clientVersion,
+        resetPaths: ["plugins/E2EHelper", ...config.reset],
+        ...(options.recordPackets === undefined ? {} : { recordPackets: options.recordPackets }),
+      },
+      logDir: join(out, "logs"),
+      plan: loadPlan(config.plan),
+    }),
+  );
 
   const header = [
     ...reportHead(config, options.control),
@@ -557,19 +591,21 @@ async function runProxyProject(config: ResolvedConfig, options: RunOptions): Pro
   const all = await loadPlatformScenarios(config);
   const selected = select(all, options.only) as ProxyScenario[];
   const out = prepareReportDir(config, options);
-  const recorder = await runProxyScenarios(selected, {
-    proxyDir: proxy.dir,
-    backendDir: backend.dir,
-    java: options.java,
-    clientVersion: backend.clientVersion,
-    resetPaths: ["plugins/E2EHelper", ...config.reset],
-    parallel: options.parallel,
-    basePort: options.basePort,
-    cds: options.cds,
-    ...(options.recordPackets === undefined ? {} : { recordPackets: options.recordPackets }),
-    logDir: join(out, "logs"),
-    plan: loadPlan(config.plan),
-  });
+  const recorder = await runWithSkips(selected, options, (run) =>
+    runProxyScenarios(run, {
+      proxyDir: proxy.dir,
+      backendDir: backend.dir,
+      java: options.java,
+      clientVersion: backend.clientVersion,
+      resetPaths: ["plugins/E2EHelper", ...config.reset],
+      parallel: options.parallel,
+      basePort: options.basePort,
+      cds: options.cds,
+      ...(options.recordPackets === undefined ? {} : { recordPackets: options.recordPackets }),
+      logDir: join(out, "logs"),
+      plan: loadPlan(config.plan),
+    }),
+  );
   const header = [
     ...reportHead(config, options.control),
     `- Velocity: ${config.velocity ?? "unknown"} build ${proxy.velocityBuild}`,

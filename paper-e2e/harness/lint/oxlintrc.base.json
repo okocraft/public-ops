@@ -9,6 +9,7 @@
     "no-console": "error",
     "unicorn/no-array-fill-with-reference-type": "off",
     "paper-e2e/scenario-id": "error",
+    "paper-e2e/skip-reason": "error",
     "paper-e2e/no-sleep": "error",
     "paper-e2e/await-harness": "error",
     "paper-e2e/check-shape": "error",

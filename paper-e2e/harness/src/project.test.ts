@@ -4,7 +4,15 @@ import type { CheckResult } from "./recorder.ts";
 import { mkdirSync, mkdtempSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanReport, crashedScenarios, exitCode, vacuousScenarios } from "./project.ts";
+import {
+  cleanReport,
+  crashedScenarios,
+  exitCode,
+  runWithSkips,
+  vacuousScenarios,
+} from "./project.ts";
+import { Recorder } from "./recorder.ts";
+import { scenario } from "./scenario.ts";
 
 const result = (id: string, status: CheckResult["status"]): CheckResult => ({
   id,
@@ -79,5 +87,107 @@ describe("cleanReport", () => {
       assert.ok(existsSync(join(out, kept)), kept);
     }
     cleanReport(join(out, "missing")); // nothing to clean is fine
+  });
+});
+
+const skipped = (id: string, status: CheckResult["status"]): CheckResult => ({
+  ...result(id, status),
+  skipReason: "undecided",
+});
+
+const define = (id: string, skip?: string) =>
+  scenario({ id, title: `title ${id}`, ...(skip === undefined ? {} : { skip }), async run() {} });
+
+describe("skipped scenarios", () => {
+  it("never fail a normal run, whatever they report", () => {
+    const results = [
+      result("A:x", "PASS"),
+      skipped("S:skipped", "SKIPPED"),
+      skipped("T:x", "FAIL"),
+      skipped("T:y", "UNVERIFIED"),
+    ];
+    assert.equal(exitCode(results, false), 0);
+    assert.equal(exitCode([skipped("S:skipped", "SKIPPED")], false), 0);
+    assert.equal(exitCode([result("A:x", "FAIL"), skipped("S:skipped", "SKIPPED")], false), 1);
+  });
+
+  it("are not part of the control run's every-scenario-must-fail gate", () => {
+    const results = [
+      result("A:x", "FAIL"),
+      skipped("S:skipped", "SKIPPED"),
+      skipped("T:x", "PASS"),
+    ];
+    assert.deepEqual(vacuousScenarios(results), []);
+    assert.equal(exitCode(results, true), 0);
+  });
+});
+
+describe("runWithSkips", () => {
+  const all = [define("A-1"), define("S-1", "undecided"), define("A-2")];
+  const options = { java: "java", only: [] as string[], parallel: 1, cds: false, refresh: false };
+
+  /** A start that records which scenarios it got and fails each of them. */
+  async function started(extra: Partial<typeof options> & { includeSkipped?: boolean }) {
+    const got: string[] = [];
+    const recorder = await runWithSkips(all, { ...options, ...extra }, async (run) => {
+      got.push(...run.map((s) => s.id));
+      const failing = new Recorder();
+      for (const s of run) {
+        failing.check(`${s.id}:x`, s.title, false, "seen");
+      }
+      return failing;
+    });
+    return { got, results: recorder.results };
+  }
+
+  it("does not start a skipped scenario, and reports it as SKIPPED in order", async () => {
+    const { got, results } = await started({});
+    assert.deepEqual(got, ["A-1", "A-2"]);
+    assert.deepEqual(
+      results.map((r) => [r.id, r.status, r.skipReason]),
+      [
+        ["A-1:x", "FAIL", undefined],
+        ["S-1:skipped", "SKIPPED", "undecided"],
+        ["A-2:x", "FAIL", undefined],
+      ],
+    );
+    assert.equal(results[1]?.evidence, "undecided");
+  });
+
+  it("starts nothing when everything selected is skipped", async () => {
+    const recorder = await runWithSkips([define("S-1", "undecided")], options, async () => {
+      throw new Error("must not start");
+    });
+    assert.deepEqual(
+      recorder.results.map((r) => r.status),
+      ["SKIPPED"],
+    );
+  });
+
+  for (const extra of [{ includeSkipped: true }, { only: ["S-1"] }]) {
+    it(`runs it with ${Object.keys(extra)[0]}, and its results never count`, async () => {
+      const { got, results } = await started(extra);
+      assert.ok(got.includes("S-1"));
+      const own = results.find((r) => r.id === "S-1:x");
+      assert.equal(own?.status, "FAIL");
+      assert.equal(own?.skipReason, "undecided");
+      assert.equal(own?.skipTitle, "title S-1");
+      assert.equal(
+        exitCode(
+          results.filter((r) => r.id.startsWith("S-")),
+          false,
+        ),
+        0,
+      );
+    });
+  }
+
+  it("rejects an empty reason", async () => {
+    const { assertSkipReasons } = await import("./skip.ts");
+    assert.throws(
+      () => assertSkipReasons([define("S-2", " ")]),
+      /S-2: skip must be a non-empty string/,
+    );
+    assert.doesNotThrow(() => assertSkipReasons(all));
   });
 });

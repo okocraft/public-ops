@@ -93,4 +93,41 @@ describe("paper-e2e check", () => {
     assert.notEqual(status, 0);
     assert.match(output, /OP-001 is not a plan item/);
   });
+
+  it("accepts a skipped scenario, which still covers its plan item", () => {
+    const skipped = CLEAN.replace(
+      'title: "A fixture scenario",',
+      'title: "A fixture scenario",\n  skip: "Is it a bug?",',
+    );
+    const { status, output } = check(repository(skipped));
+    assert.equal(status, 0, output);
+    assert.match(output, /Every automated plan item has a scenario/);
+  });
+
+  it("fails a skip without a reason", () => {
+    for (const reason of ['""', '"  "', "undefined"]) {
+      const source = CLEAN.replace(
+        'title: "A fixture scenario",',
+        `title: "A fixture scenario",\n  skip: ${reason},`,
+      );
+      const { status, output } = check(repository(source));
+      assert.notEqual(status, 0, reason);
+      assert.match(output, /`skip` must be a non-empty string literal/);
+    }
+  });
+
+  it("still lints and type-checks the source of a skipped scenario", () => {
+    const skipped = CLEAN.replace(
+      'title: "A fixture scenario",',
+      'title: "A fixture scenario",\n  skip: "Is it a bug?",',
+    );
+    assert.match(
+      check(repository(skipped.replace('key: "reply"', 'key: "Reply"'))).output,
+      /lower-case kebab-case/,
+    );
+    assert.match(
+      check(repository(skipped.replace("bots === 0", 'bots === "0"'))).output,
+      /error TS2367/,
+    );
+  });
 });
