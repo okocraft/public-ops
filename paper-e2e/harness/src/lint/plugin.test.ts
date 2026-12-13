@@ -85,6 +85,21 @@ const cases: readonly Case[] = [
     message: /must be named op-001\.scenario\.ts/,
   },
   {
+    rule: "skip-reason",
+    good: scenario(CHECK).replace(
+      'title: "t",',
+      'title: "t",\n  skip: "Owner decides: is the double hug a bug?",',
+    ),
+    bad: scenario(CHECK).replace('title: "t",', 'title: "t",\n  skip: "  ",'),
+    message: /`skip` must be a non-empty string literal/,
+  },
+  {
+    rule: "skip-reason",
+    good: scenario(CHECK),
+    bad: scenario(CHECK).replace('title: "t",', 'title: "t",\n  skip: REASON,'),
+    message: /`skip` must be a non-empty string literal/,
+  },
+  {
     rule: "scenario-export",
     good: scenario(CHECK),
     bad: "export const x = 1;\n",

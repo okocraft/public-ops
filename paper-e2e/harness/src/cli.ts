@@ -22,7 +22,8 @@ const USAGE = `Usage:
 
 Options of run:
   --config <file>        default: e2e/e2e.config.json, then e2e.config.json
-  --only <id>            run just this scenario (repeatable), to re-run after a fix
+  --only <id>            run just this scenario (repeatable), to re-run after a fix; a skipped scenario named here runs too (not counted)
+  --include-skipped      also run the skipped scenarios (skip: "reason") for investigation; their results are reported but never count
   --parallel <n>         scenarios at the same time, each on its own server copy and port (default 1)
   --java <path>          java executable (default: $JAVA_HOME/bin/java, then java)
   --out <dir>            report directory (default <e2e dir>/.e2e/report)
@@ -85,6 +86,7 @@ async function main(): Promise<number> {
       "no-cds": { type: "boolean", default: false },
       refresh: { type: "boolean", default: false },
       control: { type: "boolean", default: false },
+      "include-skipped": { type: "boolean", default: false },
       fix: { type: "boolean", default: false },
     },
   });
@@ -145,6 +147,7 @@ async function main(): Promise<number> {
       cds: !values["no-cds"],
       refresh: values.refresh,
       control: values.control,
+      includeSkipped: values["include-skipped"],
       ...(values.out === undefined ? {} : { out: values.out }),
       ...(values["record-packets"] === undefined
         ? {}

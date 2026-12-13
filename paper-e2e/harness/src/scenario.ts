@@ -10,6 +10,14 @@ import type { ScenarioContext } from "./context.ts";
 export interface Scenario {
   readonly id: string;
   readonly title: string;
+  /**
+   * Marks the scenario as skipped, with the reason: the owner has not decided yet whether the
+   * plugin's behavior is a bug. Write the behavior you consider correct, and skip it; the run does
+   * not start a server for it and does not fail because of it, the plan item stays covered, and the
+   * report lists it under "Skipped (undecided)". `run --only <id>` and `run --include-skipped`
+   * still run it, never counted. Remove the skip once the owner decided.
+   */
+  readonly skip?: string;
   /** Bots that must be connected before `run`: names, or objects with `recordPackets` / `locale`. */
   readonly bots?: readonly BotSpec[];
   /**
@@ -50,6 +58,8 @@ export interface ProxyScenario {
   readonly platform: "velocity";
   readonly id: string;
   readonly title: string;
+  /** See {@link Scenario.skip}. */
+  readonly skip?: string;
   readonly bots?: readonly BotSpec[];
   /** Names of the backend servers (registered in this order; the first is where players join). Default: `["lobby"]`. */
   readonly backends?: readonly string[];

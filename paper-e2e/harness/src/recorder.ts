@@ -1,4 +1,8 @@
-export type Status = "PASS" | "FAIL" | "UNVERIFIED";
+/**
+ * `SKIPPED` is only the result of a skipped scenario that was not run (`scenario({ skip: "..." })`);
+ * a skipped scenario that was run for investigation keeps its real status and a `skipReason`.
+ */
+export type Status = "PASS" | "FAIL" | "UNVERIFIED" | "SKIPPED";
 
 export interface CheckResult {
   readonly id: string;
@@ -12,6 +16,13 @@ export interface CheckResult {
   readonly executed?: string;
   /** What the check expected, for the report's Expected column. */
   readonly expected?: string;
+  /**
+   * The `skip` reason of the scenario this result belongs to. A result with a reason never affects
+   * the exit code: the owner has not decided yet whether the behavior it checks is a bug.
+   */
+  readonly skipReason?: string;
+  /** The title of that scenario (the `title` of a result is the title of its check). */
+  readonly skipTitle?: string;
 }
 
 /** Optional report columns for a check. */
@@ -57,25 +68,83 @@ export class Recorder {
     this.#results.push(...results);
   }
 
+  /**
+   * Counts of the results that count, and of the skipped scenarios (`SKIPPED`: one per scenario,
+   * whether it was run for investigation or not). Results of a skipped scenario are not counted
+   * as PASS, FAIL or UNVERIFIED.
+   */
   summary(): Record<Status, number> {
-    const counts: Record<Status, number> = { PASS: 0, FAIL: 0, UNVERIFIED: 0 };
+    const counts: Record<Status, number> = { PASS: 0, FAIL: 0, UNVERIFIED: 0, SKIPPED: 0 };
     for (const result of this.#results) {
-      counts[result.status]++;
+      if (result.skipReason === undefined) {
+        counts[result.status]++;
+      }
     }
+    counts.SKIPPED = this.skipped().length;
     return counts;
   }
 
-  toMarkdown(): string {
-    const lines = [
-      "| ID | Result | Check | Executed | Expected | Evidence |",
-      "| --- | --- | --- | --- | --- | --- |",
-    ];
+  /** The skipped scenarios of the results, in order, with their reasons. */
+  skipped(): {
+    readonly id: string;
+    readonly title: string;
+    readonly reason: string;
+    readonly ran: boolean;
+  }[] {
+    const found = new Map<string, { id: string; title: string; reason: string; ran: boolean }>();
     for (const r of this.#results) {
-      const cells = [r.id, r.status, r.title, r.executed ?? "-", r.expected ?? "-", r.evidence];
-      lines.push(`| ${cells.map(escapeCell).join(" | ")} |`);
+      if (r.skipReason === undefined) {
+        continue;
+      }
+      const id = r.id.split(":")[0] ?? r.id;
+      const entry = found.get(id) ?? {
+        id,
+        title: r.skipTitle ?? r.title,
+        reason: r.skipReason,
+        ran: false,
+      };
+      entry.ran ||= r.status !== "SKIPPED";
+      found.set(id, entry);
+    }
+    return [...found.values()];
+  }
+
+  toMarkdown(): string {
+    const lines: string[] = [];
+    const skipped = this.skipped();
+    if (skipped.length > 0) {
+      lines.push(
+        "## Skipped (undecided)",
+        "",
+        "The owner has not decided yet whether the behavior these scenarios expect is a bug. They do not fail the run; decide each one (remove the skip, change the expectation, or delete the scenario).",
+        "",
+        "| ID | Scenario | Reason | Run |",
+        "| --- | --- | --- | --- |",
+      );
+      for (const s of skipped) {
+        const ran = s.ran ? "run for investigation (skipped scenario, not counted)" : "not run";
+        lines.push(`| ${[s.id, s.title, s.reason, ran].map(escapeCell).join(" | ")} |`);
+      }
+      lines.push("");
+    }
+    const rows = this.#results.filter((r) => r.status !== "SKIPPED");
+    if (rows.length > 0) {
+      lines.push(
+        "| ID | Result | Check | Executed | Expected | Evidence |",
+        "| --- | --- | --- | --- | --- | --- |",
+      );
+      for (const r of rows) {
+        const status =
+          r.skipReason === undefined ? r.status : `${r.status} (skipped scenario, not counted)`;
+        const cells = [r.id, status, r.title, r.executed ?? "-", r.expected ?? "-", r.evidence];
+        lines.push(`| ${cells.map(escapeCell).join(" | ")} |`);
+      }
+      lines.push("");
     }
     const s = this.summary();
-    lines.push("", `PASS ${s.PASS} / FAIL ${s.FAIL} / UNVERIFIED ${s.UNVERIFIED}`);
+    lines.push(
+      `PASS ${s.PASS} / FAIL ${s.FAIL} / UNVERIFIED ${s.UNVERIFIED} / SKIPPED ${s.SKIPPED}`,
+    );
     return lines.join("\n");
   }
 
