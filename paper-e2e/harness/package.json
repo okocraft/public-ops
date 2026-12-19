@@ -36,9 +36,9 @@
     "build:shrinkwrap": "node scripts/build-shrinkwrap.ts"
   },
   "dependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "mineflayer": "4.39.0",
-    "oxfmt": "0.81.0",
+    "oxfmt": "0.82.0",
     "oxlint": "1.96.0",
     "typescript": "7.0.2"
   },
@@ -49,5 +49,5 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@12.27.0"
+  "packageManager": "pnpm@12.29.0"
 }
