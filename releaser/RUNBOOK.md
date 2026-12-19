@@ -299,8 +299,8 @@ Tasks:
 Done when the run has completed successfully. If it failed, read the failed
 job log (`gh run view <run-id> --log-failed`), report the cause, and stop.
 For a public repository, a failure to create the App token usually means
-the one-time setup below is incomplete or the App is not installed on the
-repository.
+the one-time setup below is incomplete, the App is not installed on the
+repository, or the run does not match the App's workload federation policy.
 
 ## Step 7: Verify the release
 
@@ -334,9 +334,18 @@ Report to the human:
 
 Done by a maintainer, not by the agent. If it is missing, ask for it.
 
-1. A GitHub App with repository permission **Contents: Read and write**,
-   installed on the okocraft public repositories to release.
+1. A GitHub App owned by the okocraft organization, with visibility set to
+   private (required for workload federation) and repository permission
+   **Contents: Read and write**, installed on the okocraft public
+   repositories to release.
 2. In public-ops, the `release` environment with required reviewers (prevent
    self-review, no administrator bypass), limited to the `main` branch.
-3. In that environment, the variable `RELEASER_APP_CLIENT_ID` and the secret
-   `RELEASER_APP_PRIVATE_KEY`.
+3. In that environment, the variable `RELEASER_APP_CLIENT_ID`. No private key
+   is stored: the workflow authenticates with its OIDC token.
+4. On the App, a workload federation policy that trusts
+   `okocraft/public-ops`, the workflow file `release-public.yml`, the `main`
+   branch, the event `workflow_dispatch` and the `release` environment
+   (`environment_node_id`, which changes if the environment is re-created).
+   Without the environment condition, any matching run on `main` could obtain
+   a token without passing the required-reviewer gate. Workload federation
+   is in public preview.
