@@ -5,3 +5,4 @@ dist/
 helpers/
 *.tgz
 *.tgz.sha256
+/npm-shrinkwrap.json
