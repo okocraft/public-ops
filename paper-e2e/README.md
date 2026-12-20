@@ -32,7 +32,7 @@ $CLI typecheck               # optional: type-check the scenarios
 What makes a repository need nothing else:
 
 - Scenario files `import "@okocraft/paper-e2e"`, and the CLI resolves that name to the copy that is running (a Node module hook); `typecheck` generates its tsconfig in `.e2e/` from the packaged `tsconfig.base.json` and uses the TypeScript that ships with the package.
-- The package ships `npm-shrinkwrap.json`, so its dependency tree is the same on every `npx` call.
+- The package ships `npm-shrinkwrap.json` (generated at pack time from the pins in `harness/shrinkwrap/`), so its dependency tree is the same on every `npx` call.
 - `.e2e/` (the server, the cache and the report) ignores itself in Git.
 
 `run` does everything: resolves the versions, downloads and caches Paper (SHA-256 verified; the build the project compiles against), installs the helper plugin, ViaVersion/ViaBackwards when the bot library cannot speak the version, the dependencies and your jars, runs each scenario on a fresh server and writes the report. It exits with 1 when a check fails or is `UNVERIFIED` (nobody saw it: decide it). A scenario with `skip` is the one sanctioned way to park an undecided behavior (see "Undecided behavior").
