@@ -1,4 +1,4 @@
-import { ScenarioContext } from "./context.ts";
+import { ScenarioContext, ScenarioSettled } from "./context.ts";
 import type { BotEnv } from "./env.ts";
 import type { Plan } from "./plan.ts";
 import type { Recorder } from "./recorder.ts";
@@ -16,21 +16,30 @@ interface Runnable<E> {
  * Runs the body of a scenario on a started environment whose bots have joined: `setup`, `run`, and
  * the implicit check that no server logged an error from the start of its log on (so an error of
  * the plugin's `onEnable` counts, which happens before any bot joins). A throw is recorded as a FAIL
- * (the scenario aborted), never skipped.
+ * (the scenario aborted), never skipped. With `stopOnFailure` (a control run, which only needs one
+ * failing check per scenario), the scenario ends at its first failing check.
  */
 export async function execute<E extends BotEnv>(
   env: E,
   scenario: Runnable<E>,
   recorder: Recorder,
   plan: Plan | null = null,
+  stopOnFailure = false,
 ): Promise<void> {
-  const t = new ScenarioContext(recorder, scenario.id, plan?.get(scenario.id)?.covers ?? []);
+  const t = new ScenarioContext(
+    recorder,
+    scenario.id,
+    plan?.get(scenario.id)?.covers ?? [],
+    stopOnFailure,
+  );
   try {
     await scenario.setup?.(env);
     await scenario.run(env, t);
     t.finish();
   } catch (error) {
-    recordCrash(recorder, scenario, error);
+    if (!(error instanceof ScenarioSettled)) {
+      recordCrash(recorder, scenario, error);
+    }
     return;
   }
   const expected = scenario.expectedErrors ?? [];

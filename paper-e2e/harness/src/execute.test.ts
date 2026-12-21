@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { ScenarioContext } from "./context.ts";
 import type { BotEnv } from "./env.ts";
 import { execute } from "./execute.ts";
 import { PaperServer } from "./paper.ts";
@@ -47,5 +48,51 @@ describe("the implicit server-errors check", () => {
     const recorder = new Recorder();
     await execute(env, scenario, recorder);
     assert.equal(status(recorder), "PASS");
+  });
+});
+
+const run = async (
+  body: Parameters<typeof execute>[1]["run"],
+  stopOnFailure: boolean,
+): Promise<Recorder> => {
+  const { env } = envWithLog(["[12:00:00 INFO]: Done (3s)!"]);
+  const recorder = new Recorder();
+  await execute(env, { ...scenario, run: body }, recorder, null, stopOnFailure);
+  return recorder;
+};
+const fail = (t: ScenarioContext, key: string): void => {
+  t.check({ key, title: "t", observed: { x: 1 }, expect: { never: false } });
+};
+
+describe("execute with stopOnFailure", () => {
+  it("ends the scenario at its first failing check without a crash or the log check", async () => {
+    let reached = false;
+    const recorder = await run((_env, t) => {
+      fail(t, "first");
+      reached = true;
+      return Promise.resolve();
+    }, true);
+    assert.equal(reached, false);
+    assert.deepEqual(
+      recorder.results.map((r) => [r.id, r.status]),
+      [["OP-001:first", "FAIL"]],
+    );
+  });
+
+  it("runs on past a failing check when it is off", async () => {
+    const recorder = await run((_env, t) => {
+      fail(t, "first");
+      fail(t, "second");
+      return Promise.resolve();
+    }, false);
+    assert.deepEqual(
+      recorder.results.map((r) => r.id),
+      ["OP-001:first", "OP-001:second", "OP-001:server-errors"],
+    );
+  });
+
+  it("still records a real crash", async () => {
+    const recorder = await run(() => Promise.reject(new Error("boom")), true);
+    assert.equal(recorder.results[0]?.id, "OP-001:crash");
   });
 });
