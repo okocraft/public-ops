@@ -19,6 +19,8 @@ export interface ProxyRunOptions {
   readonly resetPaths?: readonly string[];
   readonly recordPackets?: RegExp;
   readonly parallel?: number;
+  /** End each scenario at its first failing check (a control run needs only one per scenario). */
+  readonly stopOnFailure?: boolean;
   /**
    * Port of the first proxy; a worker uses `basePort + 10 * worker` for the proxy and the next ports for
    * its backends. Without it, every scenario gets free ports.
@@ -118,7 +120,7 @@ async function runOne(
       setupCommands: scenario.setupCommands ?? [],
     });
     await env.join(...(scenario.bots ?? []));
-    await execute(env, scenario, recorder, options.plan ?? null);
+    await execute(env, scenario, recorder, options.plan ?? null, options.stopOnFailure ?? false);
   } catch (error) {
     recordCrash(recorder, scenario, error);
   } finally {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ScenarioContext, renderEvidence } from "./context.ts";
+import { ScenarioContext, ScenarioSettled, renderEvidence } from "./context.ts";
 import { Recorder } from "./recorder.ts";
 
 function context(): { recorder: Recorder; t: ScenarioContext } {
@@ -134,5 +134,53 @@ describe("ScenarioContext.checkAbsent", () => {
     const { t } = context();
     await t.checkAbsent(absent("missing"));
     assert.throws(() => t.finish(), /never recorded/);
+  });
+});
+
+const settling = (): { recorder: Recorder; t: ScenarioContext } => {
+  const recorder = new Recorder();
+  return { recorder, t: new ScenarioContext(recorder, "OP-001", [], true) };
+};
+
+describe("ScenarioContext that stops on failure", () => {
+  const failing = { key: "bad", title: "t", observed: { x: 1 }, expect: { y: false } };
+
+  it("keeps going while the checks pass", () => {
+    const { recorder, t } = settling();
+    t.check({ ...failing, key: "good", expect: { y: true } });
+    t.check({ ...failing, key: "good-too", expect: { y: true } });
+    assert.equal(recorder.results.length, 2);
+  });
+
+  it("records the first failing check, then throws", () => {
+    const { recorder, t } = settling();
+    assert.throws(() => t.check(failing), ScenarioSettled);
+    assert.equal(recorder.results[0]?.status, "FAIL");
+  });
+
+  it("judges a must-not-happen check at once when its control already passed", async () => {
+    const { recorder, t } = settling();
+    t.check({ ...failing, key: "positive", expect: { y: true } });
+    await assert.rejects(
+      t.checkAbsent({ ...absent("positive"), observe: () => ({ received: 2 }) }),
+      ScenarioSettled,
+    );
+    assert.equal(recorder.results.find((r) => r.id === "OP-001:quiet")?.status, "FAIL");
+  });
+
+  it("waits for a control that is not recorded yet", async () => {
+    const { recorder, t } = settling();
+    await t.checkAbsent({ ...absent("positive"), observe: () => ({ received: 2 }) });
+    assert.equal(recorder.results.length, 0);
+    t.check({ ...failing, key: "positive", expect: { y: true } });
+    assert.throws(() => t.finish(), ScenarioSettled);
+    assert.equal(recorder.results.find((r) => r.id === "OP-001:quiet")?.status, "FAIL");
+  });
+
+  it("does not throw for an UNVERIFIED check", async () => {
+    const { recorder, t } = settling();
+    t.unverified({ key: "positive", title: "t", reason: "r" });
+    await t.checkAbsent(absent("positive"));
+    assert.equal(recorder.results.find((r) => r.id === "OP-001:quiet")?.status, "UNVERIFIED");
   });
 });

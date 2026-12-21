@@ -24,6 +24,8 @@ export interface RunOptions {
   readonly cds?: boolean;
   /** The test plan: its `Covers:` lines are the default `covers` of a scenario's checks. */
   readonly plan?: Plan | null;
+  /** End each scenario at its first failing check (a control run needs only one per scenario). */
+  readonly stopOnFailure?: boolean;
   readonly onScenario?: (scenario: Scenario) => void;
 }
 
@@ -70,7 +72,13 @@ export async function runScenarios(
             port,
             server: { ...options.env.server, dir, jar, jvmArgs },
           };
-          results[current] = await runOne(scenario, env, options.logDir, options.plan ?? null);
+          results[current] = await runOne(
+            scenario,
+            env,
+            options.logDir,
+            options.plan ?? null,
+            options.stopOnFailure ?? false,
+          );
         }
       }
     } finally {
@@ -93,6 +101,7 @@ async function runOne(
   envOptions: E2eEnvOptions,
   logDir: string | undefined,
   plan: Plan | null,
+  stopOnFailure: boolean,
 ): Promise<readonly CheckResult[]> {
   const recorder = new Recorder();
   const env = new E2eEnv(envOptions);
@@ -103,7 +112,7 @@ async function runOne(
       files: scenario.files ?? {},
     });
     await env.join(...(scenario.bots ?? []));
-    await execute(env, scenario, recorder, plan);
+    await execute(env, scenario, recorder, plan, stopOnFailure);
   } catch (error) {
     recordCrash(recorder, scenario, error);
   } finally {

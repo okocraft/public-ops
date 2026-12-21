@@ -528,6 +528,7 @@ export async function runProject(config: ResolvedConfig, options: RunOptions): P
       parallel: options.parallel,
       basePort: options.basePort,
       cds: options.cds,
+      stopOnFailure: options.control === true,
       env: {
         server: { dir: prepared.dir, java: options.java },
         clientVersion: prepared.clientVersion,
@@ -601,6 +602,7 @@ async function runProxyProject(config: ResolvedConfig, options: RunOptions): Pro
       parallel: options.parallel,
       basePort: options.basePort,
       cds: options.cds,
+      stopOnFailure: options.control === true,
       ...(options.recordPackets === undefined ? {} : { recordPackets: options.recordPackets }),
       logDir: join(out, "logs"),
       plan: loadPlan(config.plan),

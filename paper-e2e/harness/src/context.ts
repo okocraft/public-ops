@@ -1,4 +1,4 @@
-import { Recorder } from "./recorder.ts";
+import { Recorder, type CheckResult } from "./recorder.ts";
 import { sleep } from "./text.ts";
 
 /** One check of a scenario. */
@@ -50,6 +50,16 @@ export interface UnverifiedSpec {
 }
 
 /**
+ * Thrown by a check that failed when the context stops at the first failure. The scenario is
+ * settled (a control run needs one failing check), so `execute` ends it quietly.
+ */
+export class ScenarioSettled extends Error {
+  constructor() {
+    super("The scenario already has the failing check it needed.");
+  }
+}
+
+/**
  * What a scenario's `run` receives: it records checks and steps, and nothing else. The checks of a
  * scenario share its id, so a scenario file never repeats it.
  */
@@ -61,11 +71,22 @@ export class ScenarioContext {
   readonly #pending: PendingAbsent[] = [];
 
   readonly #defaultCovers: readonly string[];
+  readonly #stopOnFailure: boolean;
 
-  constructor(recorder: Recorder, id: string, defaultCovers: readonly string[] = []) {
+  /**
+   * With `stopOnFailure`, the first failing check throws `ScenarioSettled` after it is recorded, and a
+   * "must not happen" check whose control has already passed is judged at once instead of at `finish`.
+   */
+  constructor(
+    recorder: Recorder,
+    id: string,
+    defaultCovers: readonly string[] = [],
+    stopOnFailure = false,
+  ) {
     this.#recorder = recorder;
     this.#id = id;
     this.#defaultCovers = defaultCovers;
+    this.#stopOnFailure = stopOnFailure;
   }
 
   /**
@@ -88,7 +109,7 @@ export class ScenarioContext {
   check(spec: CheckSpec): boolean {
     const result = verdict(spec.expect, spec.observed, spec.key);
     const id = this.#idOf(spec.key);
-    return this.#recorder.check(
+    const passed = this.#recorder.check(
       id,
       spec.title,
       result.passed,
@@ -96,6 +117,8 @@ export class ScenarioContext {
       spec.covers ?? this.#defaultCovers,
       { ...this.#detail(), expected: result.expected },
     );
+    this.#settleOnFailure(passed);
+    return passed;
   }
 
   /**
@@ -106,47 +129,68 @@ export class ScenarioContext {
     await this.pause(spec.window.ms, spec.window.reason);
     const observed = await spec.observe();
     const expect = spec.expect(observed);
-    const id = this.#idOf(spec.key);
-    this.#pending.push({
-      id,
+    const pending: PendingAbsent = {
+      id: this.#idOf(spec.key),
       title: spec.title,
       control: spec.control,
       observed,
       expect,
       covers: spec.covers ?? this.#defaultCovers,
       detail: this.#detail(),
-    });
+    };
+    if (this.#stopOnFailure && this.#controlOf(pending) !== undefined) {
+      this.#settleOnFailure(this.#record(pending));
+    } else {
+      this.#pending.push(pending);
+    }
   }
 
   /** Records the checks that depend on later ones. Called by the runner after `run`. */
   finish(): void {
-    for (const pending of this.#pending) {
-      const controlId = `${this.#id}:${pending.control}`;
-      const control = this.#recorder.results.find((result) => result.id === controlId);
-      if (control === undefined) {
-        throw new Error(`${pending.id} names the control ${controlId}, which was never recorded.`);
-      }
-      if (control.status !== "PASS") {
-        this.#recorder.unverified(
-          pending.id,
-          pending.title,
-          `The control ${controlId} is ${control.status}, so not seeing it proves nothing. ${renderEvidence(pending.observed)}`,
-          pending.covers,
-          pending.detail,
-        );
-        continue;
-      }
-      const result = verdict(pending.expect, pending.observed, pending.id);
-      this.#recorder.check(
+    const pending = [...this.#pending];
+    this.#pending.length = 0;
+    for (const check of pending) {
+      this.#settleOnFailure(this.#record(check));
+    }
+  }
+
+  /** Records a check that waited for its control. Returns false when it failed. */
+  #record(pending: PendingAbsent): boolean {
+    const controlId = `${this.#id}:${pending.control}`;
+    const control = this.#controlOf(pending);
+    if (control === undefined) {
+      throw new Error(`${pending.id} names the control ${controlId}, which was never recorded.`);
+    }
+    if (control.status !== "PASS") {
+      this.#recorder.unverified(
         pending.id,
         pending.title,
-        result.passed,
-        `${result.evidence} control=${controlId}`,
+        `The control ${controlId} is ${control.status}, so not seeing it proves nothing. ${renderEvidence(pending.observed)}`,
         pending.covers,
-        { ...pending.detail, expected: result.expected },
+        pending.detail,
       );
+      return true;
     }
-    this.#pending.length = 0;
+    const result = verdict(pending.expect, pending.observed, pending.id);
+    return this.#recorder.check(
+      pending.id,
+      pending.title,
+      result.passed,
+      `${result.evidence} control=${controlId}`,
+      pending.covers,
+      { ...pending.detail, expected: result.expected },
+    );
+  }
+
+  #controlOf(pending: PendingAbsent): CheckResult | undefined {
+    const controlId = `${this.#id}:${pending.control}`;
+    return this.#recorder.results.find((result) => result.id === controlId);
+  }
+
+  #settleOnFailure(passed: boolean): void {
+    if (!passed && this.#stopOnFailure) {
+      throw new ScenarioSettled();
+    }
   }
 
   /** Records a check that could not be run (never a pass). */
