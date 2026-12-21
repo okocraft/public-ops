@@ -77,7 +77,7 @@ export async function runScenarios(
             env,
             options.logDir,
             options.plan ?? null,
-            options.stopOnFailure ?? false,
+            options.stopOnFailure,
           );
         }
       }
@@ -101,7 +101,7 @@ async function runOne(
   envOptions: E2eEnvOptions,
   logDir: string | undefined,
   plan: Plan | null,
-  stopOnFailure: boolean,
+  stopOnFailure: boolean | undefined,
 ): Promise<readonly CheckResult[]> {
   const recorder = new Recorder();
   const env = new E2eEnv(envOptions);

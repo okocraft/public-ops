@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { ScenarioContext } from "./context.ts";
 import type { BotEnv } from "./env.ts";
 import { execute } from "./execute.ts";
 import { PaperServer } from "./paper.ts";
@@ -59,8 +60,8 @@ const run = async (
   await execute(env, { ...scenario, run: body }, recorder, null, stopOnFailure);
   return recorder;
 };
-const fail = (t: { check: (spec: never) => boolean }, key: string): void => {
-  t.check({ key, title: "t", observed: { x: 1 }, expect: { never: false } } as never);
+const fail = (t: ScenarioContext, key: string): void => {
+  t.check({ key, title: "t", observed: { x: 1 }, expect: { never: false } });
 };
 
 describe("execute with stopOnFailure", () => {

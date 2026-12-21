@@ -120,7 +120,7 @@ async function runOne(
       setupCommands: scenario.setupCommands ?? [],
     });
     await env.join(...(scenario.bots ?? []));
-    await execute(env, scenario, recorder, options.plan ?? null, options.stopOnFailure ?? false);
+    await execute(env, scenario, recorder, options.plan ?? null, options.stopOnFailure);
   } catch (error) {
     recordCrash(recorder, scenario, error);
   } finally {

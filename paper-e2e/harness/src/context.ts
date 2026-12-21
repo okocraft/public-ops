@@ -138,8 +138,9 @@ export class ScenarioContext {
       covers: spec.covers ?? this.#defaultCovers,
       detail: this.#detail(),
     };
-    if (this.#stopOnFailure && this.#controlOf(pending) !== undefined) {
-      this.#settleOnFailure(this.#record(pending));
+    const control = this.#controlOf(pending);
+    if (this.#stopOnFailure && control !== undefined) {
+      this.#settleOnFailure(this.#record(pending, control));
     } else {
       this.#pending.push(pending);
     }
@@ -147,20 +148,20 @@ export class ScenarioContext {
 
   /** Records the checks that depend on later ones. Called by the runner after `run`. */
   finish(): void {
-    const pending = [...this.#pending];
-    this.#pending.length = 0;
-    for (const check of pending) {
-      this.#settleOnFailure(this.#record(check));
+    for (const check of this.#pending.splice(0)) {
+      const control = this.#controlOf(check);
+      if (control === undefined) {
+        throw new Error(
+          `${check.id} names the control ${this.#id}:${check.control}, which was never recorded.`,
+        );
+      }
+      this.#settleOnFailure(this.#record(check, control));
     }
   }
 
   /** Records a check that waited for its control. Returns false when it failed. */
-  #record(pending: PendingAbsent): boolean {
-    const controlId = `${this.#id}:${pending.control}`;
-    const control = this.#controlOf(pending);
-    if (control === undefined) {
-      throw new Error(`${pending.id} names the control ${controlId}, which was never recorded.`);
-    }
+  #record(pending: PendingAbsent, control: CheckResult): boolean {
+    const controlId = control.id;
     if (control.status !== "PASS") {
       this.#recorder.unverified(
         pending.id,
