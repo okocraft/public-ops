@@ -1,5 +1,5 @@
 [versions]
-velocity = "4.4.0"
+velocity = "4.4.1"
 
 # gradle plugins
 gradle-plugins = "2.0.0-beta.3"
