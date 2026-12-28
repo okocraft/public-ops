@@ -8,12 +8,12 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.LevelHeightAccessor;
-import net.minecraft.world.level.NoiseColumn;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.NoiseColumn;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
@@ -70,7 +70,7 @@ public final class Worldgen {
     }
 
     public SeedView seed(long seed) {
-        RandomState randomState = RandomState.create(this.noises, seed, this.settings.value());
+        RandomState randomState = RandomState.createForGenerator(this.noises, seed, this.generator, this.heightAccessor);
         return new SeedView(randomState, this.generator.getBiomeSource().createUncachedResolver(randomState));
     }
 
@@ -80,9 +80,9 @@ public final class Worldgen {
     public final class SeedView {
 
         private final RandomState randomState;
-        private final BiomeResolver biomes;
+        private final NoiseBiomeResolver biomes;
 
-        private SeedView(RandomState randomState, BiomeResolver biomes) {
+        private SeedView(RandomState randomState, NoiseBiomeResolver biomes) {
             this.randomState = randomState;
             this.biomes = biomes;
         }
@@ -104,16 +104,15 @@ public final class Worldgen {
             int ground = Worldgen.this.heightAccessor.getMinY();
             boolean fluid = false;
             for (int y = Worldgen.this.heightAccessor.getMaxY(); y >= Worldgen.this.heightAccessor.getMinY(); y--) {
+                // null is NoiseColumn.SOLID; any other state is air or a fluid.
                 BlockState state = column.getBlock(y);
-                if (state.isAir()) {
-                    continue;
+                if (state == NoiseColumn.SOLID) {
+                    ground = y + 1;
+                    break;
                 }
                 if (!state.getFluidState().isEmpty()) {
                     fluid = true;
-                    continue;
                 }
-                ground = y + 1;
-                break;
             }
             return new Terrain.Column(x, z, ground, fluid, sampleBiome ? this.biome(x, ground, z) : null);
         }
