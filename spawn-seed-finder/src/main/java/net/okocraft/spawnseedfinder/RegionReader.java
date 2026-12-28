@@ -103,7 +103,7 @@ public final class RegionReader {
         private final Map<Integer, Section> sections = new HashMap<>();
 
         private Chunk(CompoundTag tag) {
-            this.status = tag.getStringOr("Status", "");
+            this.status = tag.getStringOr("status", "");
             for (CompoundTag section : tag.getListOrEmpty("sections").compoundStream().toList()) {
                 this.sections.put((int) section.getByteOr("Y", (byte) 0), new Section(section));
             }
