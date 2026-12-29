@@ -39,7 +39,7 @@
     "@types/node": "26.6.12",
     "mineflayer": "4.39.1",
     "oxfmt": "0.84.0",
-    "oxlint": "1.98.0",
+    "oxlint": "1.99.0",
     "typescript": "7.1.2"
   },
   "devDependencies": {},
