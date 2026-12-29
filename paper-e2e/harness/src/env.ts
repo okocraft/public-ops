@@ -37,6 +37,11 @@ const MATCH_ANSWER = /Test (passed|failed)|That position is not loaded/;
  * the caller wanted. Refused: the area is too large or outside the world, or the command is unknown.
  */
 const FORCELOAD_DONE = /Marked (?:\d+ )?chunks?\b|No chunks were marked for force loading/;
+/**
+ * Vanilla answers only after it has loaded every chunk of the area, so generating a fresh area on a
+ * busy runner (scenarios run in parallel) takes far longer than the console's usual 3 seconds.
+ */
+const FORCELOAD_TIMEOUT_MS = 30_000;
 const FORCELOAD_ANSWER = new RegExp(
   `${FORCELOAD_DONE.source}|The specified area is too large|That position is out of this world|Unknown or incomplete command`,
 );
@@ -499,6 +504,7 @@ export class E2eEnv extends BotEnv {
     const answer = await this.server.runUntil(
       vanilla(`forceload add ${from[0]} ${from[1]} ${to[0]} ${to[1]}`, options.world),
       FORCELOAD_ANSWER,
+      FORCELOAD_TIMEOUT_MS,
     );
     if (!answer.some((line) => FORCELOAD_DONE.test(line))) {
       throw new Error(

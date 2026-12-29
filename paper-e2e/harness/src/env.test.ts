@@ -5,11 +5,13 @@ import { blockCentre, E2eEnv } from "./env.ts";
 
 /** An environment whose server is a script: every console command is recorded and answered from `answers`. */
 function scripted(answers: (command: string) => string[] = () => []) {
+  const timeouts: number[] = [];
   const env = new E2eEnv({ server: { dir: "/nonexistent" }, clientVersion: "1.21" });
   const sent: string[] = [];
   // Like the real one: returns when a line matches the pattern, else after the timeout with what came.
   env.server.runUntil = async (command: string, pattern: RegExp, timeoutMs = 3000) => {
     sent.push(command);
+    timeouts.push(timeoutMs);
     const lines = answers(command);
     if (!lines.some((line) => pattern.test(line))) {
       await new Promise((resolve) => setTimeout(resolve, Math.min(timeoutMs, 300)));
@@ -19,7 +21,7 @@ function scripted(answers: (command: string) => string[] = () => []) {
   env.server.command = (command: string): void => {
     sent.push(command);
   };
-  return { env, sent };
+  return { env, sent, timeouts };
 }
 
 /** A bot whose inventory is a map of item name to count, changed by `receive`. */
@@ -116,6 +118,14 @@ describe("world and teleport helpers", () => {
     await repeat.env.forceload([0, 0], [64, 64]);
     const bad = scripted(() => ["The specified area is too large (maximum 256, specified 1000)"]);
     await assert.rejects(bad.env.forceload([0, 0], [1, 1]), /was not accepted/);
+  });
+
+  it("waits longer than the console's usual window for a force-load on a busy runner", async () => {
+    const { env, timeouts } = scripted(() => [
+      "Marked 4 chunks in minecraft:overworld from [0, 0] to [1, 1] to be force loaded",
+    ]);
+    await env.forceload([0, 0], [64, 64]);
+    assert.ok((timeouts[0] ?? 0) >= 30_000, `timeout was ${timeouts[0]} ms`);
   });
 
   it("keeps a bot alive with absorption and in spectator mode", () => {
